@@ -1,11 +1,11 @@
 local rs = game:GetService("ReplicatedStorage")
 local tags = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
-local models = rs.Assets.Models
-local fx = rs.Effects.Vfx
+local models = rs:WaitForChild("Assets"):WaitForChild("Models")
+local fx = rs:WaitForChild("Effects"):WaitForChild("Vfx")
 local play = require(fx.VfxKit).play
 local sparks, chips = require(fx.QuarrySparks), require(fx.ChopBits)
-local sounds = game:GetService("SoundService").Sfx
+local sounds = game:GetService("SoundService"):WaitForChild("Sfx")
 local sound = require(sounds.SfxKit).play
 local Motion = require(rs:WaitForChild("RebirthMotion"))
 

@@ -866,7 +866,7 @@ placementButton("Rotate",470,"blue","Rotate",function()
 end)
 placementButton("Cancel",624,"red","Cancel",function()
 	audio.play(sounds.PlacementCancelled)
-	events.BuildToggle:FireServer()
+	events:WaitForChild("BuildToggle"):FireServer()
 end)
 local REASONS = {
 	blocked = "Space is blocked",
@@ -908,16 +908,16 @@ for i,k in ipairs({"House","Farm"}) do
 		close()
 		local choosing = player:GetAttribute("Building")==true and player:GetAttribute("BuildChoice")==k
 		if choosing then
-			events.BuildToggle:FireServer()
+			events:WaitForChild("BuildToggle"):FireServer()
 		else
-			events.BuildChoose:FireServer(k)
-			events.BuildToggle:FireServer(true)
+			events:WaitForChild("BuildChoose"):FireServer(k)
+			events:WaitForChild("BuildToggle"):FireServer(true)
 		end
 	end)
 	manual[k] = action("Place"..k,936,46+(i-1)*91,102,function()
 		close()
-		events.BuildChoose:FireServer(k)
-		events.BuildToggle:FireServer(true)
+		events:WaitForChild("BuildChoose"):FireServer(k)
+		events:WaitForChild("BuildToggle"):FireServer(true)
 	end)
 end
 local help = caption(body,"Construction",700,225,344,82,24)

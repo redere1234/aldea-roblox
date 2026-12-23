@@ -219,20 +219,23 @@ local function onPlaced(player, place, who, body)
 end
 
 local function watch(player, place)
-	Things.placed.Event:Connect(function(who, body)
+	local placedConnection = Things.placed.Event:Connect(function(who, body)
 		onPlaced(player, place, who, body)
 	end)
-	Things.denied.Event:Connect(function(who, _, reason)
+	local deniedConnection = Things.denied.Event:Connect(function(who, _, reason)
 		if who == player and not test.placedAt then
 			test.denied = `the click on the spot was refused: {WHY[reason] or reason}`
 		end
 	end)
-	while not test.done do
+	-- The player can leave mid-test: stop watching then instead of looping forever.
+	while not test.done and player.Parent do
 		if not test.placedAt then
 			setProblem(test.denied or ghostProblem(player, place))
 		end
 		task.wait(TICK)
 	end
+	placedConnection:Disconnect()
+	deniedConnection:Disconnect()
 end
 
 local function firstPiece(player)

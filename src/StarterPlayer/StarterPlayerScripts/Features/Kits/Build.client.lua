@@ -162,7 +162,7 @@ local function act(target)
 	local choice = player:GetAttribute("BuildChoice")
 	if choice == "Remove" then
 		Body.play(player.Character, "Remove")
-		events.BuildRemove:FireServer(target.thing)
+		events:WaitForChild("BuildRemove"):FireServer(target.thing)
 	elseif choice == "Move" and not held then
 		Body.play(player.Character, "Remove")
 		held = target.thing
@@ -172,10 +172,10 @@ local function act(target)
 		local request = target.request
 		local part = request.area.part
 		if held then
-			events.BuildMove:FireServer(held, part, request.x, request.z, request.k, request.turn)
+			events:WaitForChild("BuildMove"):FireServer(held, part, request.x, request.z, request.k, request.turn)
 			held = nil
 		else
-			events.BuildPlace:FireServer(request.id, part, request.x, request.z, request.k, request.turn)
+			events:WaitForChild("BuildPlace"):FireServer(request.id, part, request.x, request.z, request.k, request.turn)
 		end
 	end
 	lastTap = nil
@@ -215,7 +215,7 @@ end
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == BUILD_KEY then
-		events.BuildToggle:FireServer()
+		events:WaitForChild("BuildToggle"):FireServer()
 		return
 	end
 	onInput(input, processed)

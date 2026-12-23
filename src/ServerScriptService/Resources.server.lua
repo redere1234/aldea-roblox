@@ -1,6 +1,6 @@
-local ground=workspace.Gameplay
-local meadow=workspace.Map.Meadow
-local events=game:GetService("ReplicatedStorage").GameEvents
+local ground=workspace:WaitForChild("Gameplay")
+local meadow=workspace:WaitForChild("Map"):WaitForChild("Meadow")
+local events=game:GetService("ReplicatedStorage"):WaitForChild("GameEvents")
 local players=game:GetService("Players")
 local tags=game:GetService("CollectionService")
 local V=Vector3.new
@@ -28,7 +28,8 @@ local function manage(part)
 		placedBerries=placed and placed:FindFirstChild("Berries")
 	end
 	for _,obj in meadow:GetChildren() do
-		if obj.Name:match(pattern) then
+		-- Only Models and parts have a position (a Folder with a matching name is skipped).
+		if obj.Name:match(pattern) and (obj:IsA("Model") or obj:IsA("BasePart")) then
 			local pos=if obj:IsA("Model") then obj:GetPivot().Position else obj.Position
 			local copy=placedBerries and placedBerries:FindFirstChild(obj.Name)
 			table.insert(list,{obj=obj,pos=V(pos.X,origin.Y,pos.Z),copy=copy,copyParent=copy and copy.Parent})

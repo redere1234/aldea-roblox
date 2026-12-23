@@ -1,5 +1,6 @@
 {
   "name": "AldeaRoblox",
+  "servePort": 34872,
   "tree": {
     "$className": "DataModel",
     "ServerScriptService": { "$path": "src/ServerScriptService" },

@@ -293,7 +293,13 @@ end
 
 -- ---------- Update ----------
 local published = {}
+local publishedCamera = nil
 local function publish(camera, key, value)
+	-- A new CurrentCamera starts with no attributes: publish everything to it again.
+	if camera ~= publishedCamera then
+		publishedCamera = camera
+		table.clear(published)
+	end
 	if published[key] ~= value then
 		published[key] = value
 		camera:SetAttribute(key, value)

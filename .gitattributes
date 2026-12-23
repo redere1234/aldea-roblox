@@ -1,0 +1,2 @@
+# Los .bat necesitan finales de linea de Windows (CRLF): con LF, cmd.exe puede no encontrar la etiqueta :loop.
+*.bat text eol=crlf

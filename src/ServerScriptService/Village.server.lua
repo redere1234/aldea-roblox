@@ -1,8 +1,8 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local events = RS.GameEvents
-local models = RS.Assets.Models
-local ground = workspace.Gameplay
+local events = RS:WaitForChild("GameEvents")
+local models = RS:WaitForChild("Assets"):WaitForChild("Models")
+local ground = workspace:WaitForChild("Gameplay")
 local V = Vector3.new
 local Lighting = game:GetService("Lighting")
 local DAY_SECONDS = 180 -- a full day and night pass in three minutes
@@ -119,7 +119,8 @@ local function start(p)
 
 	local function assign(i, k, byPlayer)
 		i = tonumber(i)
-		if not i then return end
+		-- Remote input: only whole worker numbers and job names (strings) get through.
+		if not i or i ~= i or i % 1 ~= 0 or type(k) ~= "string" then return end
 		if i == 0 then i = 1 end
 		local w = workers[i]
 		if not w or (not colors[k] and k ~= "Idle") then return end

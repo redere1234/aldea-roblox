@@ -6,7 +6,7 @@
 -- shown is set down, LoadDelivered is fired to clients for sound.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local events = RS.GameEvents
+local events = RS:WaitForChild("GameEvents")
 local ground = workspace:WaitForChild("Gameplay")
 
 local LOG_PARTS = { "CargoLog", "LogEndA", "LogEndB", "LogStrap" }

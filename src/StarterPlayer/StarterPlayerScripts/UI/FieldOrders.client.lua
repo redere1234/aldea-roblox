@@ -418,10 +418,10 @@ end
 for i, kind in {"House","Farm"} do
 	sites[kind] = command(kind,kind,(i-1)*142,0,130,"green",function()
 		if p:GetAttribute("Building") == true and p:GetAttribute("BuildChoice") == kind then
-			e.BuildToggle:FireServer()
+			e:WaitForChild("BuildToggle"):FireServer()
 		else
-			e.BuildChoose:FireServer(kind)
-			e.BuildToggle:FireServer(true)
+			e:WaitForChild("BuildChoose"):FireServer(kind)
+			e:WaitForChild("BuildToggle"):FireServer(true)
 		end
 	end)
 end
@@ -515,10 +515,10 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, processed
 	elseif k == "H" or k == "F" then
 		local kind = if k == "H" then "House" else "Farm"
 		if p:GetAttribute("Building") == true and p:GetAttribute("BuildChoice") == kind then
-			e.BuildToggle:FireServer()
+			e:WaitForChild("BuildToggle"):FireServer()
 		else
-			e.BuildChoose:FireServer(kind)
-			e.BuildToggle:FireServer(true)
+			e:WaitForChild("BuildChoose"):FireServer(kind)
+			e:WaitForChild("BuildToggle"):FireServer(true)
 		end
 	elseif k == "G" and p:GetAttribute("CanAdvance") then e.AdvanceVillage:FireServer() end
 end)

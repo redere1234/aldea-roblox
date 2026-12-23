@@ -230,19 +230,23 @@ local function planAStar(from, to, boxes)
 		return V(minX + (ix - 0.5) * GRID_CELL, 0, minZ + (iz - 0.5) * GRID_CELL)
 	end
 
-	local blocked = {}
-	for iz = 1, rows do
-		for ix = 1, cols do
-			local c = centre(ix, iz)
-			if pointBlocked(c, boxes, CLEAR) then
-				blocked[idx(ix, iz)] = true
-			end
-		end
-	end
+	-- Cells are tested against the boxes only when the search reaches them
+	-- (memoised), instead of testing the whole grid up front: a short trip
+	-- now costs a few hundred box tests instead of tens of thousands.
 	local six, siz = cellOf(from)
 	local tix, tiz = cellOf(to)
 	local start, goal = idx(six, siz), idx(tix, tiz)
-	blocked[start], blocked[goal] = nil, nil
+	local blockedCache = { [start] = false, [goal] = false }
+	local blocked = setmetatable({}, {
+		__index = function(_, i)
+			local known = blockedCache[i]
+			if known == nil then
+				known = pointBlocked(centre((i - 1) % cols + 1, (i - 1) // cols + 1), boxes, CLEAR)
+				blockedCache[i] = known
+			end
+			return known
+		end,
+	})
 
 	local heap = {}
 	local function push(node)
