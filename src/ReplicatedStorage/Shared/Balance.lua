@@ -173,6 +173,9 @@ B.Felicidad = {
 	Velocidad = 1.2, -- puntos por segundo que se mueve hacia su objetivo
 	UmbralIrse = 25, -- con menos que esto la gente empieza a pensar en irse
 	AvisoIrse = 45, -- segundos de aviso antes de que alguien se vaya
+	PorAnimo = 8, -- el ánimo medio de los aldeanos empuja la felicidad (ligero)
+	Bajo = 30, -- por debajo de este ánimo el aldeano trabaja más lento
+	Lento = 1.15, -- multiplicador de tiempo de trabajo cuando el ánimo es bajo
 }
 
 -- ---------------------------------------------------------------------------
@@ -280,6 +283,36 @@ B.Auto = {
 	ReservaHierbas = 4,
 	MaxPorTrabajo = 6, -- máximo de aldeanos en un mismo recurso del mapa
 }
+
+-- ---------------------------------------------------------------------------
+-- Rasgos, habilidades, ánimo y heridas de los aldeanos.
+-- Un rasgo o una habilidad acelera UN trabajo concreto (mult < 1 = más rápido).
+-- El ánimo (Mood, 0-100) y las heridas (Wounds, entero) los gestiona el servidor
+-- y los muestra la interfaz; sus efectos son ligeros para no romper el balance.
+-- ---------------------------------------------------------------------------
+B.Rasgos = {
+	{ id = "Fuerte",     trabajo = "Wood",  mult = 0.85, nombre = "Fuerte",     nota = "Tala más rápido" },
+	{ id = "Picador",    trabajo = "Stone", mult = 0.85, nombre = "Picador",    nota = "Pica más rápido" },
+	{ id = "Labriego",   trabajo = "Food",  mult = 0.85, nombre = "Labriego",   nota = "Cosecha más rápido" },
+	{ id = "Albañil",    trabajo = "Build", mult = 0.85, nombre = "Albañil",    nota = "Construye más rápido" },
+	{ id = "Vigía",      trabajo = "Guard", mult = 0.85, nombre = "Vigía",      nota = "Vigila mejor" },
+	{ id = "Sanador",    trabajo = "Heal",  mult = 0.85, nombre = "Sanador",    nota = "Cura más rápido" },
+	{ id = "Herrero",    trabajo = "Smith", mult = 0.85, nombre = "Herrero",    nota = "Forja más rápido" },
+	{ id = "Aguador",    trabajo = "Water", mult = 0.85, nombre = "Aguador",    nota = "Trae agua más rápido" },
+	{ id = "Minero",     trabajo = "Iron",  mult = 0.85, nombre = "Minero",     nota = "Mina más rápido" },
+}
+B.Habilidades = {
+	{ id = "Carpintero",  trabajo = "Build", mult = 0.92, nombre = "Carpintero",  nota = "Maestro de la madera" },
+	{ id = "Herbolario",  trabajo = "Heal",  mult = 0.92, nombre = "Herbolario",  nota = "Conoce las hierbas" },
+	{ id = "Cocinero",    trabajo = "Food",  mult = 0.92, nombre = "Cocinero",    nota = "Cocina rico" },
+	{ id = "Atleta",      trabajo = "Wood",  mult = 0.92, nombre = "Atleta",      nota = "Buen caminante" },
+	{ id = "Gladiador",   trabajo = "Guard", mult = 0.92, nombre = "Gladiador",   nota = "Bueno defendiendo" },
+	{ id = "Excavador",  trabajo = "Stone", mult = 0.92, nombre = "Excavador",   nota = "Pica sin parar" },
+	{ id = "Pescador",    trabajo = "Water", mult = 0.92, nombre = "Pescador",    nota = "Aguas quietas" },
+	{ id = "Mineralista", trabajo = "Iron",  mult = 0.92, nombre = "Mineralista", nota = "Ve el hierro" },
+}
+-- Cada herida quita esta salud por segundo y reduce un poco el trabajo.
+B.Heridas = { SaludPerdida = 0.25, TrabajoLento = 0.08 }
 
 -- Índice de una etapa (Camp = 1, Village = 2...).
 function B.indiceEtapa(stage)

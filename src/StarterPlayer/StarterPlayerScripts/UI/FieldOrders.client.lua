@@ -319,7 +319,28 @@ local function stageName(stage)
 end
 local _, root = screen("FieldOrders", 1)
 local toggleEvent = playerGui:FindFirstChild("ToggleCampControls") or new("BindableEvent", { Name = "ToggleCampControls" }, playerGui)
-local selected = 1
+-- ===== Selección de aldeanos (puede ser múltiple) =====
+-- El barra de mandos y el panel Aldeanos comparten esta selección por dos
+-- BindableEvents: SelToBar (el panel avisa de un clic) y SelFromBar (este bar
+-- republica la selección para que el panel la resalte).
+local selection, primary = {[1] = true}, 1
+local function selHas(i) return selection[i] == true end
+local function selSet(i, v) selection[i] = if v then true else nil; if v then primary = i end end
+local function selOnly(i) table.clear(selection); selSet(i, true) end
+local function selRange(a, b) for n = math.min(a, b), math.max(a, b) do selSet(n, true) end end
+local function selToggle(i) selSet(i, not selHas(i)) end
+local selFromBar = playerGui:FindFirstChild("SelFromBar") or new("BindableEvent", { Name = "SelFromBar" }, playerGui)
+local selToBar = playerGui:FindFirstChild("SelToBar") or new("BindableEvent", { Name = "SelToBar" }, playerGui)
+local function broadcastSel()
+	local list = {}
+	for n in pairs(selection) do table.insert(list, n) end
+	table.sort(list)
+	selFromBar:Fire(list, primary)
+end
+selToBar.Event:Connect(function(i, shift)
+	if shift then selToggle(i) else selOnly(i) end
+	broadcastSel()
+end)
 local keys = { One = 1, Two = 2, Three = 3, Four = 4, Five = 5, Six = 6, Seven = 7, Eight = 8, Nine = 9 }
 local jobs = { Z = "Wood", X = "Stone", V = "Food", B = "Build", R = "Idle" }
 -- What each stage asks for before it can grow into the next one.
@@ -387,38 +408,79 @@ local function syncButton()
 end
 toggleEvent:GetAttributeChangedSignal("Open"):Connect(syncButton)
 
+local UIS = game:GetService("UserInputService")
+-- ===== Barra de mandos unificada =====
+-- Arriba: franja de aldeanos (selección múltiple). Abajo: las órdenes, que actúan
+-- sobre toda la selección. C abre el consejo, M el menú de construcción, Y cancela.
 local quick = new("Frame", {
 	Name = "QuickOrders", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1,1),
-	Position = UDim2.new(1,-22,1,-22), Size = UDim2.fromOffset(426,164),
+	Position = UDim2.new(1,-22,1,-22), Size = UDim2.fromOffset(520,196),
 }, root)
 local building = false
 local function command(name, title, x, y, w, color, callback)
-	local button = stickerButton(quick, color, w, 76)
+	local button = stickerButton(quick, color, w, 64)
 	button.Name = name
 	button.Position = UDim2.fromOffset(x,y)
-	text(button,title,24,{Name="Caption",outlined=true,Size=UDim2.fromScale(1,1)})
+	text(button,title,22,{Name="Caption",outlined=true,Size=UDim2.fromScale(1,1)})
 	button.Activated:Connect(callback)
 	return button
 end
-local refresh
-local worker = command("Worker","",0,88,206,"blue",function()
-	local total = math.clamp(tonumber(p:GetAttribute("Population")) or 3, 1, 9)
-	if building then building = false else selected = selected % total + 1 end
-	if selected > total then selected = 1 end
-	refresh()
+
+-- Franja de aldeanos: clic = uno; Shift+clic = alternar; arrastrar = rango.
+local selChips, barralCount, dragging, dragStart = {}, 0, false, nil
+local function refreshBarral()
+	for i, chip in ipairs(selChips) do
+		local seld = selHas(i)
+		chip.UIGradient.Color = GRADIENT[if seld then "blue" else "grey"]
+		local n = chip:FindFirstChild("N")
+		if n then n.Text = (if seld then "▶" else "") .. i end
+	end
+end
+local function buildBarral(count)
+	for _, chip in ipairs(selChips) do chip:Destroy() end
+	table.clear(selChips)
+	local strip = new("Frame", { Name = "Barral", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -4, 0, 0), Size = UDim2.fromOffset(512, 44) }, quick)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, strip)
+	for i = 1, count do
+		local chip = stickerButton(strip, "grey", 50, 40)
+		chip.Name = "Chip" .. i
+		text(chip, tostring(i), 24, { Name = "N", outlined = true, TextWrapped = false, Size = UDim2.fromScale(1, 1) })
+		chip.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				local shift = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
+				dragging, dragStart = true, i
+				if shift then selToggle(i) else selOnly(i) end
+				broadcastSel()
+			end
+		end)
+		chip.MouseEnter:Connect(function()
+			if dragging and dragStart then selRange(dragStart, i); broadcastSel() end
+		end)
+		selChips[i] = chip
+	end
+end
+UIS.InputEnded:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		dragging, dragStart = false, nil
+		broadcastSel()
+	end
 end)
-local mode = command("Buildings","",218,88,208,"gold",function()
+
+local refresh
+local mode = command("Mode","",4,120,512,"gold",function()
 	building = not building
 	refresh()
 end)
 local work, sites = {}, {}
 for i, job in {"Wood","Stone","Food","Build","Idle"} do
-	work[job] = command(job,NAMES.TrabajosCortos[job] or job,(i-1)*87,0,78,"grey",function()
-		e.AssignWorker:FireServer(selected,job)
+	work[job] = command(job,NAMES.TrabajosCortos[job] or job,4+(i-1)*102,48,96,"grey",function()
+		for n in pairs(selection) do e.AssignWorker:FireServer(n, job) end
 	end)
 end
 for i, kind in {"House","Farm"} do
-	sites[kind] = command(kind,NAMES.Edificios[kind] or kind,(i-1)*142,0,130,"green",function()
+	sites[kind] = command(kind,NAMES.Edificios[kind] or kind,4+(i-1)*256,48,248,"green",function()
 		if p:GetAttribute("Building") == true and p:GetAttribute("BuildChoice") == kind then
 			e:WaitForChild("BuildToggle"):FireServer()
 		else
@@ -427,12 +489,20 @@ for i, kind in {"House","Farm"} do
 		end
 	end)
 end
-local advance = command("Advance","Avanzar",284,0,142,"grey",function()
+local advance = command("Advance","Avanzar",4,120,168,"grey",function()
 	if p:GetAttribute("CanAdvance") then e.AdvanceVillage:FireServer() end
+end)
+local buildMenu = command("BuildMenu","Construir [M]",176,120,168,"gold",function()
+	local m = playerGui:FindFirstChild("ToggleBuildMenu")
+	if m then m:Fire() end
+end)
+local cancel = command("Cancel","Cancelar [Y]",348,120,168,"red",function()
+	e:WaitForChild("BuildToggle"):FireServer()
 end)
 local function showQuick()
 	quick.Visible = toggleEvent:GetAttribute("Open") ~= true
 end
+toggleEvent:GetAttributeChangedSignal("Open"):Connect(showQuick)
 toggleEvent:GetAttributeChangedSignal("Open"):Connect(showQuick)
 showQuick()
 
@@ -440,12 +510,19 @@ refresh = function()
 	local a = p:GetAttributes()
 	if not (a.Stage and a.Population and a.PopulationLimit and a.Wood and a.Stone and a.Food and a.Houses and a.Farms) then return end
 	local total = math.clamp(tonumber(a.Population) or 3, 1, 9)
-	if selected > total then selected = total end
-	worker.Caption.Text = (a["Worker" .. selected .. "Name"] or "Aldeano") .. " " .. selected .. "/" .. total .. "  ›"
+	if primary > total then primary = total end
+	for n in pairs(selection) do if n > total then selection[n] = nil end end
+	if next(selection) == nil then selOnly(math.min(primary, total)) end
+	if barralCount ~= total then
+		barralCount = total
+		buildBarral(total)
+	end
 	mode.Caption.Text = if building then "Trabajos" else "Edificios"
 	for job, button in work do
 		button.Visible = not building
-		button.UIGradient.Color = GRADIENT[if a["Worker"..selected.."Job"] == job then "green" else "grey"]
+		local active = false
+		for n in pairs(selection) do if a["Worker" .. n .. "Job"] == job then active = true end end
+		button.UIGradient.Color = GRADIENT[if active then "green" else "grey"]
 	end
 	for kind, button in sites do
 		button.Visible = building
@@ -458,6 +535,8 @@ refresh = function()
 	advance.Visible = building
 	advance.Active = a.CanAdvance == true
 	advance.UIGradient.Color = GRADIENT[if advance.Active then "green" else "grey"]
+	buildMenu.Visible = building
+	cancel.Visible = building and a.Building == true
 	chips.Wood.value.Text = tostring(a.Wood)
 	chips.Stone.value.Text = tostring(a.Stone)
 	chips.Food.value.Text = tostring(a.Food)
@@ -465,7 +544,7 @@ refresh = function()
 	local names = {}
 	local SHORT = NAMES.TrabajosLetra
 	for i = 1, total do
-		names[i] = (if i == selected then "▶" else "") .. i .. ":" .. (SHORT[a["Worker" .. i .. "Job"] or "Idle"] or "-")
+		names[i] = (if selHas(i) then "▶" else "") .. i .. ":" .. (SHORT[a["Worker" .. i .. "Job"] or "Idle"] or "-")
 	end
 	team.Text = "Aldeanos  " .. table.concat(names, "  ")
 	local chapter = GOALS[a.Stage]
@@ -496,9 +575,11 @@ refresh = function()
 		elseif a.House == "Ordered" or a.House == "Delivering" or a.Farm == "Ordered" or a.Farm == "Delivering" then "Obra en marcha • asigna Obra (B)"
 		else "Falta: " .. (firstMissing or "")
 	syncButton()
+	refreshBarral()
 end
 p.AttributeChanged:Connect(refresh)
 refresh()
+broadcastSel()
 
 for _, key in { "Wood", "Stone", "Food" } do
 	local prev = p:GetAttribute(key)
@@ -517,11 +598,13 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, processed
 	if processed then return end
 	local k = input.KeyCode.Name
 	if keys[k] then
-		selected = keys[k]
+		selOnly(keys[k])
 		local total = math.clamp(tonumber(p:GetAttribute("Population")) or 3, 1, 9)
-		if selected > total then selected = total end
+		if primary > total then primary = total end
+		broadcastSel()
 		refresh()
-	elseif jobs[k] then e.AssignWorker:FireServer(selected, jobs[k])
+	elseif jobs[k] then
+		for n in pairs(selection) do e.AssignWorker:FireServer(n, jobs[k]) end
 	elseif k == "H" or k == "F" then
 		local kind = if k == "H" then "House" else "Farm"
 		if p:GetAttribute("Building") == true and p:GetAttribute("BuildChoice") == kind then

@@ -732,6 +732,29 @@ local NAMES = Balance.Nombres
 local tags = game:GetService("CollectionService")
 local sounds = game:GetService("SoundService"):WaitForChild("Sfx")
 local audio = require(sounds.SfxKit)
+local UIS = game:GetService("UserInputService")
+-- Puente de selección compartido con la barra de mandos (FieldOrders): este panel
+-- avisa de un clic con SelToBar y resalta con lo que llega por SelFromBar.
+local selFromBar = playerGui:FindFirstChild("SelFromBar") or new("BindableEvent", { Name = "SelFromBar" }, playerGui)
+local selToBar = playerGui:FindFirstChild("SelToBar") or new("BindableEvent", { Name = "SelToBar" }, playerGui)
+local councilSel = {}
+local function applyCouncilHighlight()
+	for i, row in ipairs(rows) do
+		local on = councilSel[i] == true
+		local st = row.chip:FindFirstChildOfClass("UIStroke")
+		if st then st.Color = if on then SWATCH.blue[1] else NAVY; st.Thickness = if on then 5 else 3 end
+	end
+end
+selFromBar.Event:Connect(function(list)
+	table.clear(councilSel)
+	for _, n in ipairs(list or {}) do councilSel[n] = true end
+	applyCouncilHighlight()
+end)
+-- Un solo panel compacto a la vez: si otro guion abre el suyo, cerramos este.
+local panelBridge = playerGui:FindFirstChild("PanelBridge") or new("BindableEvent", { Name = "PanelBridge" }, playerGui)
+panelBridge.Event:Connect(function(which)
+	if which ~= "Council" and wrap and wrap.Visible then close() end
+end)
 local gui, root = screen("Civilization", 5)
 local toggleEvent = playerGui:FindFirstChild("ToggleCampControls") or new("BindableEvent", { Name = "ToggleCampControls" }, playerGui)
 local wrap
@@ -748,6 +771,7 @@ local function open()
 	local field = playerGui:FindFirstChild("FieldOrders")
 	if field and CANVAS_H < PHONE_CANVAS_H then field.Enabled = false end
 	openPanel(wrap)
+	panelBridge:Fire("Council")
 	toggleEvent:SetAttribute("Open", true)
 	audio.play(sounds.ControlScreenOpen)
 end
@@ -822,47 +846,47 @@ local rowArea = new("ScrollingFrame", {
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, body)
 local BUTTON_ROW = 82
-local ROW_H = 2 * BUTTON_ROW + 10
--- Each job button shows what the job is at a glance: its tool or crop above the word.
-local JOB_ICONS = {Wood = "Axe", Stone = "Pickaxe", Food = "Apple", Build = "Hammer", Idle = "Bed",
-	Guard = "Shield", Heal = "Bandage", Smith = "Wrench", Water = "Water", Iron = "Pickaxe"}
+local ROW_H = 116
+-- Cada aldeano es una tarjeta de información: su carácter (rasgo, habilidad, ánimo,
+-- heridas) y su estado. Sin botones de trabajo duplicados: esas órdenes ya están en la
+-- barra de mandos unificada. Clic en la tarjeta = seleccionar ese aldeano.
 local function buildRows(count)
 	for _, row in ipairs(rows) do
 		row.chip:Destroy()
-		for _, job in ipairs(jobs) do row[job].button:Destroy() end
 	end
 	table.clear(rows)
 	for i = 1, count do
 		local y = (i - 1) * ROW_H
-		-- Name card: who it is, what they are doing now and how they are.
-		local chip = new("Frame", {Name = "Worker" .. i, Position = pos(0, y), Size = pos(126, 2 * BUTTON_ROW - 6)}, rowArea)
+		local chip = new("Frame", {Name = "Worker" .. i, Position = pos(0, y), Size = pos(660, ROW_H - 8)}, rowArea)
 		cell(chip, 3)
-		local nameLabel = text(chip, "Aldeano " .. i, 24, {Name = "Name", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(4, 8), Size = pos(118, 30)})
-		local current = text(chip, "", 24, {Name = "Current", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SUBTLE, Position = pos(4, 44), Size = pos(118, 30)})
-		local health = text(chip, "", 24, {Name = "Health", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(4, 80), Size = pos(118, 30)})
-		local status = text(chip, "", 24, {Name = "Status", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SWATCH.red[1], Position = pos(4, 114), Size = pos(118, 30)})
-		local row = {chip = chip, current = current, name = nameLabel, health = health, status = status}
+		local nameLabel = text(chip, "Aldeano " .. i, 24, {Name = "Name", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(8, 6), Size = pos(320, 28)})
+		local job = text(chip, "", 22, {Name = "Job", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SUBTLE, Position = pos(8, 38), Size = pos(320, 24)})
+		local trait = text(chip, "", 20, {Name = "Trait", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(8, 68), Size = pos(320, 22)})
+		local ability = text(chip, "", 20, {Name = "Ability", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SUBTLE, Position = pos(8, 94), Size = pos(320, 22)})
+		-- Ánimo (mood): barra a la derecha.
+		local moodTrack = new("Frame", {Name = "MoodTrack", BackgroundColor3 = TRACK, BorderSizePixel = 0, Position = pos(346, 10), Size = pos(180, 18)}, chip)
+		roundShare(moodTrack, 1)
+		edge(moodTrack, NAVY, CELL_EDGE_PX)
+		local moodFill = new("Frame", {Name = "MoodFill", BackgroundColor3 = WHITE, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromScale(1, 1)}, moodTrack)
+		roundShare(moodFill, 1)
+		new("UIGradient", {Rotation = -90, Color = GRADIENT.blue}, moodFill)
+		edge(moodFill, NAVY, CELL_EDGE_PX)
+		local mood = text(chip, "", 18, {Name = "Mood", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(346, 32), Size = pos(180, 20)})
+		local wounds = text(chip, "", 20, {Name = "Wounds", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(344, 58), Size = pos(300, 22)})
+		local health = text(chip, "", 22, {Name = "Health", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(540, 6), Size = pos(120, 24)})
+		local status = text(chip, "", 22, {Name = "Status", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SWATCH.red[1], Position = pos(540, 36), Size = pos(120, 24)})
+		local row = {chip = chip, name = nameLabel, job = job, trait = trait, ability = ability, mood = mood, moodFill = moodFill, wounds = wounds, health = health, status = status}
 		rows[i] = row
-		for j, job in ipairs(jobs) do
-			local b = stickerButton(rowArea, "grey", 98, 76)
-			b.Name = job .. i
-			local col, line = (j - 1) % 5, math.floor((j - 1) / 5)
-			b.Position = pos(132 + col * 111, y + line * BUTTON_ROW)
-			icon(b, ICONS[JOB_ICONS[job]], 34, {Name = "Icon", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5)})
-			local title = text(b, NAMES.TrabajosCortos[job] or job, 24, {Name = "Label", outlined = true, TextWrapped = false,
-				AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.new(1, 0, 0, 30)})
-			b.Activated:Connect(function()
-				if b.Active then
-					-- The panel stays open, so several villagers can be reassigned in a row.
-					events.AssignWorker:FireServer(i, job)
-					audio.play(sounds.WorkerJobAssign)
-				end
-			end)
-			row[job] = {button = b, title = title}
-		end
+		-- Clic (o toque) en la tarjeta: selecciona este aldeano en la barra de mandos.
+		chip.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				local shift = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
+				selToBar:Fire(i, shift)
+			end
+		end)
 	end
 end
-local sites, manual = {}, {}
+-- (sin sites/manual: esas órdenes están en la barra de mandos unificada de FieldOrders)
 local placement = new("Frame",{Name="Placement",Visible=false,AnchorPoint=Vector2.new(.5,0),
 	Position=UDim2.new(.5,0,0,128),Size=pos(780,86)},root)
 cell(placement,3)
@@ -925,30 +949,7 @@ for _,k in ipairs(Balance.OrdenEdificios) do
 		end
 	end)
 end
-for i,k in ipairs({"House","Farm"}) do
-	sites[k] = action(k,705,46+(i-1)*86,219,function()
-		close()
-		local choosing = player:GetAttribute("Building")==true and player:GetAttribute("BuildChoice")==k
-		if choosing then
-			events:WaitForChild("BuildToggle"):FireServer()
-		else
-			events:WaitForChild("BuildChoose"):FireServer(k)
-			events:WaitForChild("BuildToggle"):FireServer(true)
-		end
-	end)
-	manual[k] = action("Place"..k,936,46+(i-1)*86,102,function()
-		close()
-		events:WaitForChild("BuildChoose"):FireServer(k)
-		events:WaitForChild("BuildToggle"):FireServer(true)
-	end)
-end
--- The other buildings (Pozo, Almacén, Empalizada...) are in their own menu.
-local moreBuildings = action("MoreBuildings",705,218,333,function()
-	close()
-	local menu = playerGui:FindFirstChild("ToggleBuildMenu")
-	if menu then menu:Fire() end
-end)
-moreBuildings("Más edificios [M]","gold",true)
+-- (las órdenes de construcción y avanzar se dieron en la barra de mandos unificada)
 local track, progress = bar(body,670,36,24)
 track.Name = "Progress"
 track.Position = pos(4,302)
@@ -958,10 +959,6 @@ needs.TextWrapped = false
 local help = caption(body,"Construction",0,384,687,40,24)
 help.TextTruncate = Enum.TextTruncate.AtEnd
 help.TextWrapped = false
-local advance = action("Advance",705,340,333,function()
-	events.AdvanceVillage:FireServer()
-	close()
-end)
 
 local function refresh()
 	local a = player:GetAttributes()
@@ -973,43 +970,32 @@ local function refresh()
 	for _,k in ipairs({"Wood","Stone","Food"}) do
 		totals[k].Text = tostring(a[k]) .. (if cap > 0 then "/" .. cap else "")
 	end
-	-- One row per villager.
+	-- One row per villager: su carácter (rasgo, habilidad, ánimo, heridas) y su estado.
 	local count = math.clamp(tonumber(a.Population) or 0, 0, Balance.Poblacion.MaxFilasPanel)
 	if #rows ~= count then buildRows(count) end
 	for i,row in ipairs(rows) do
 		local current = a["Worker"..i.."Job"] or "Idle"
 		row.name.Text = a["Worker"..i.."Name"] or ("Aldeano " .. i)
-		row.current.Text = jobName(current)
+		row.job.Text = "Trabajo: " .. jobName(current)
+		row.trait.Text = "Rasgo: " .. (a["Worker"..i.."Trait"] or "—")
+		row.ability.Text = "Habilidad: " .. (a["Worker"..i.."Ability"] or "—")
 		local hp = tonumber(a["Worker"..i.."Health"]) or 100
 		row.health.Text = "Salud " .. hp
 		row.health.TextColor3 = if hp < 35 then SWATCH.red[1] elseif hp < 70 then SUBTLE else NAVY
+		local mood = math.clamp(tonumber(a["Worker"..i.."Mood"]) or 50, 0, 100)
+		row.mood.Text = "Ánimo " .. mood
+		row.moodFill.Size = UDim2.fromScale(mood / 100, 1)
+		row.moodFill.UIGradient.Color = GRADIENT[if mood < 35 then "red" elseif mood < 70 then "gold" else "green"]
+		local wounds = tonumber(a["Worker"..i.."Wounds"]) or 0
+		row.wounds.Text = if wounds > 0 then "Heridas: " .. wounds else ""
+		row.wounds.TextColor3 = if wounds > 0 then SWATCH.red[1] else NAVY
 		row.status.Text = a["Worker"..i.."Status"] or ""
-		for _,job in ipairs(jobs) do
-			local btn = row[job]
-			local needed = Balance.TrabajoEdificio[job]
-			local available = needed == nil or (tonumber(a[needed.."s"]) or 0) > 0
-			btn.button.Active = job ~= current and available
-			btn.button.UIGradient.Color = GRADIENT[if job == current then "green" else "grey"]
-			btn.button.BackgroundTransparency = if available or job == current then 0 else 0.55
-		end
 	end
+	applyCouncilHighlight()
 	local chapter = GOALS[a.Stage]
 	local missing, queued = {},0
 	for _,k in ipairs(Balance.OrdenEdificios) do
 		if a[k]=="Ordered" then queued+=1 end
-	end
-	for k,update in pairs(sites) do
-		local cost = Balance.Edificios[k].costo
-		local affordable = true
-		for res, n in pairs(cost) do
-			if (tonumber(a[res]) or 0) < n then affordable = false end
-		end
-		local empty = a[k]=="Empty"
-		local enabled = empty
-		manual[k]("Colocar",if empty then "green" else "grey",empty)
-		local state = if a[k]=="Ordered" then "Esperando constructor" elseif a[k]=="Delivering" then "En obra" else ""
-		update(if empty then buildingName(k).."\n"..Balance.textoCosto(cost) else buildingName(k).."\n"..state,
-			if enabled and affordable then "blue" elseif enabled then "grey" else "gold",enabled)
 	end
 	local cost = Balance.Edificios.House.costo
 	help.Text = if a.Food==0 then "¡Sin comida! Asigna Comida o construye una Granja."
@@ -1037,7 +1023,6 @@ local function refresh()
 	progress(met/math.max(1,total),if met==total then "green" else "blue",stageName(a.Stage).."  •  "..met.." / "..total)
 	needs.Text = if done then "¡Has fundado una Capital! Récord: " .. (a.RecordPopulation or 0) .. " habitantes."
 		elseif met==total then "¡Todo listo para avanzar!" else "Falta: "..table.concat(missing,", ")
-	advance(if done then "Capital fundada" else "Avanzar a "..stageName(chapter.stage),if a.CanAdvance then "green" else "grey",a.CanAdvance==true and not done)
 end
 player.AttributeChanged:Connect(refresh)
 refresh()
