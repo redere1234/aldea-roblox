@@ -2,19 +2,13 @@
   "name": "AldeaRoblox",
   "tree": {
     "$className": "DataModel",
-    "ServerScriptService": {
-      "$className": "ServerScriptService",
-      "$ignoreUnknownInstances": true,
-      "Aldea": { "$path": "src/server" }
-    },
+    "ServerScriptService": { "$path": "src/ServerScriptService" },
+    "ReplicatedStorage": { "$path": "src/ReplicatedStorage" },
+    "SoundService": { "$path": "src/SoundService" },
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "$ignoreUnknownInstances": true,
-      "StarterPlayerScripts": {
-        "$className": "StarterPlayerScripts",
-        "$ignoreUnknownInstances": true,
-        "Aldea": { "$path": "src/client" }
-      }
+      "StarterPlayerScripts": { "$path": "src/StarterPlayer/StarterPlayerScripts" }
     }
   }
 }

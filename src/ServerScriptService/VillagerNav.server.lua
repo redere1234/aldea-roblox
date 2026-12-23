@@ -1,9 +1,9 @@
 -- Villager navigation (improved).
 -- Single owner of villager movement and speed:
 --  * WalkSpeed is pinned to NORMAL_SPEED every tick.
---  * Routes come from PathfindingService (planned off-thread so one slow
---    plan never freezes the others), falling back to a capped A* over
---    cached obstacle boxes.
+--  * Routes come from a capped A* over cached obstacle boxes (planned
+--    off-thread so one slow plan never freezes the others); the pathfinder is
+--    only a validated backup.
 --  * Stuck detection uses real elapsed time, then sidesteps to the free
 --    side and replans; repeated stucks widen the sidestep.
 -- Destination always comes from the NavTarget attribute the village loop sets.
@@ -20,7 +20,7 @@ local GRID_CELL = 2.5
 local WORLD_MIN, WORLD_MAX = -195, 195
 local GRID_PAD = 28
 local MAX_ASTAR_NODES = 6000
-local CLEAR = 0.8
+local CLEAR = 1.2
 local ARRIVE = 2
 local WP_REACH = 2.5
 local STUCK_TIME = 1.5
@@ -64,14 +64,18 @@ local function addBox(boxes, cx, cz, sx, sz)
 	table.insert(boxes, { x1 = cx - sx / 2, x2 = cx + sx / 2, z1 = cz - sz / 2, z2 = cz + sz / 2 })
 end
 
-local staticBoxes, staticDirty, staticBuiltAt = {}, true, -math.huge
+local staticBoxes, staticFarms, staticDirty, staticBuiltAt = {}, {}, true, -math.huge
+local staticVersion = 0
 
 local function buildStatic()
-	local boxes = {}
+	local boxes, farms = {}, {}
 	for _, part in ipairs(ground:GetDescendants()) do
 		if part:IsA("BasePart") and (part:GetAttribute("Template") or part.Name == "Footprint") then
-			-- A finished farm is open ground for its worker.
-			if not (part.Name == "Farm" and part:GetAttribute("Template") == "Farm") then
+			-- A finished farm is open ground for its worker (only while she heads
+			-- into it); every other worker sees it as an obstacle like a house.
+			if part.Name == "Farm" and part:GetAttribute("Template") == "Farm" then
+				addPartBox(farms, part)
+			else
 				addPartBox(boxes, part)
 			end
 		end
@@ -110,8 +114,10 @@ local function buildStatic()
 		end
 	end
 	staticBoxes = boxes
+	staticFarms = farms
 	staticDirty = false
 	staticBuiltAt = os.clock()
+	staticVersion += 1
 end
 
 local function markDirty(d)
@@ -124,13 +130,21 @@ ground.DescendantRemoving:Connect(markDirty)
 map.DescendantAdded:Connect(markDirty)
 map.DescendantRemoving:Connect(markDirty)
 
-local function obstacleBoxes()
-	local now = os.clock()
-	local age = now - staticBuiltAt
-	if (staticDirty and age >= OBSTACLE_REFRESH) or age >= OBSTACLE_MAX_AGE then
+local function syncStatic()
+	-- Planning and route checks are rare, so a dirty obstacle list is rebuilt at
+	-- once: a house finished a moment ago must already block the way.
+	if staticDirty or os.clock() - staticBuiltAt >= OBSTACLE_MAX_AGE then
 		buildStatic()
 	end
+end
+
+local function obstacleBoxes(openFarms)
+	local now = os.clock()
+	syncStatic()
 	local boxes = table.clone(staticBoxes)
+	if not openFarms then
+		for _, b in ipairs(staticFarms) do table.insert(boxes, b) end
+	end
 	for i = #temps, 1, -1 do
 		local t = temps[i]
 		if now > t.expiresAt then
@@ -142,9 +156,29 @@ local function obstacleBoxes()
 	return boxes
 end
 
+-- A goal that sits inside a finished farm means its Food worker is walking in
+-- to tend the field: only then is the farm treated as open ground.
+local function targetInFarm(to)
+	for _, b in ipairs(staticFarms) do
+		if to.X > b.x1 - 0.6 and to.X < b.x2 + 0.6 and to.Z > b.z1 - 0.6 and to.Z < b.z2 + 0.6 then
+			return true
+		end
+	end
+	return false
+end
+
+local function boxesFor(to)
+	syncStatic()
+	return obstacleBoxes(targetInFarm(to))
+end
+
+local function inBox(box, p, c)
+	return p.X > box.x1 - c and p.X < box.x2 + c and p.Z > box.z1 - c and p.Z < box.z2 + c
+end
+
 local function pointBlocked(p, boxes, c)
 	for _, box in ipairs(boxes) do
-		if p.X > box.x1 - c and p.X < box.x2 + c and p.Z > box.z1 - c and p.Z < box.z2 + c then
+		if inBox(box, p, c) then
 			return true
 		end
 	end
@@ -166,6 +200,19 @@ end
 -- ---------- Fallback A* ----------
 
 local function planAStar(from, to, boxes)
+	-- A villager standing inside an obstacle box (a farm field, a building site)
+	-- must be able to walk out, and a work spot overlapping a resource mark must
+	-- stay reachable: boxes that hold the start or the goal point are left out,
+	-- so the grid never starts or ends inside a sealed island.
+	do
+		local solid = {}
+		for _, box in ipairs(boxes) do
+			if not inBox(box, from, CLEAR) and not inBox(box, to, CLEAR) then
+				table.insert(solid, box)
+			end
+		end
+		boxes = solid
+	end
 	local minX = math.max(WORLD_MIN, math.min(from.X, to.X) - GRID_PAD)
 	local maxX = math.min(WORLD_MAX, math.max(from.X, to.X) + GRID_PAD)
 	local minZ = math.max(WORLD_MIN, math.min(from.Z, to.Z) - GRID_PAD)
@@ -186,7 +233,8 @@ local function planAStar(from, to, boxes)
 	local blocked = {}
 	for iz = 1, rows do
 		for ix = 1, cols do
-			if pointBlocked(centre(ix, iz), boxes, CLEAR) then
+			local c = centre(ix, iz)
+			if pointBlocked(c, boxes, CLEAR) then
 				blocked[idx(ix, iz)] = true
 			end
 		end
@@ -285,7 +333,23 @@ end
 -- ---------- Planning ----------
 
 -- Returns a list of flat points and a set of indices that need a jump.
+-- The dressed buildings are non-collidable for physics (PlaceTemplates), so
+-- PathfindingService sees empty ground and plans straight through houses. The
+-- obstacle-box A* below is the reliable planner; the pathfinder is only a
+-- backup for the rare case the grid finds nothing, and its result is trusted
+-- only if it never crosses an obstacle box.
+local function crossFree(from, pts, boxes)
+	local prev = flat(from)
+	for _, p in ipairs(pts) do
+		if segBlocked(prev, p, boxes) then return false end
+		prev = p
+	end
+	return true
+end
+
 local function planPath(from, to, boxes)
+	local astar = planAStar(flat(from), to, boxes)
+	if astar then return astar, {} end
 	local ok, pts, jumps = pcall(function()
 		local p = PathfindingService:CreatePath({
 			AgentRadius = 1, AgentHeight = 3, AgentCanJump = true,
@@ -311,16 +375,17 @@ local function planPath(from, to, boxes)
 		table.insert(smooth, to)
 		return smooth, jumpSet
 	end)
-	if ok and pts then
-		return pts, jumps
+	if ok and pts and crossFree(from, pts, boxes) then
+		return pts, jumps or {}
 	end
-	return planAStar(flat(from), to, boxes) or { to }, {}
+	return { to }, {}
 end
 
 local function applyPath(rig, route, path, jumps)
 	route.path, route.jumps, route.wp = path, jumps, 1
 	route.planning = false
 	route.lastReplan = os.clock()
+	route.boxVersion = staticVersion
 	local routed = #path > 1
 	if rig:GetAttribute("Routed") ~= routed then
 		rig:SetAttribute("Routed", routed)
@@ -328,9 +393,13 @@ local function applyPath(rig, route, path, jumps)
 end
 
 local function requestPlan(rig, route, from, to)
-	local boxes = obstacleBoxes()
+	local boxes = boxesFor(to)
+	-- Remember which obstacle list this plan was made against: if a building
+	-- appears while the plan is still computing, the route must be re-checked.
+	local version = staticVersion
 	if not segBlocked(from, to, boxes) then
 		applyPath(rig, route, { to }, {}) -- clear line: no need to wait
+		route.boxVersion = version
 		return
 	end
 	route.token = (route.token or 0) + 1
@@ -341,6 +410,7 @@ local function requestPlan(rig, route, from, to)
 		-- Drop the result if the villager got a new goal meanwhile.
 		if routes[rig] == route and route.token == token then
 			applyPath(rig, route, path, jumps)
+			route.boxVersion = version
 		end
 	end)
 end
@@ -366,7 +436,7 @@ local function sidestep(rig, route, hum, pos, target)
 
 	route.stuckCount = (route.stuckCount or 0) + 1
 	local dist = 3.5 + math.min(route.stuckCount - 1, 3) * 1.5 -- widen on repeats
-	local boxes = obstacleBoxes()
+	local boxes = boxesFor(target)
 	local perp = V(-dir.Z, 0, dir.X)
 	route.side = -(route.side or 1)
 	local side = perp * route.side
@@ -418,6 +488,34 @@ local function walk(rig, dt, workers)
 		requestPlan(rig, route, pos, target)
 	end
 	if not route.path then return end -- first plan still computing
+
+	-- Obstacles can appear on an old route (a house finished while the villager
+	-- was walking): when the obstacle list changes, re-check the route and plan
+	-- again, so she walks around the new building instead of through it.
+	syncStatic()
+	if route.boxVersion ~= staticVersion then
+		route.boxVersion = staticVersion
+		if #route.path <= 1 then
+			-- A straight line was clear when planned; with new obstacles it must
+			-- be planned again rather than trusted.
+			routes[rig] = nil
+			return
+		end
+		local boxes = boxesFor(target)
+		local clearPath, prev = true, flat(pos)
+		for i = 1, #route.path - 1 do
+			local p = route.path[i]
+			if segBlocked(prev, p, boxes, 0.4) then
+				clearPath = false
+				break
+			end
+			prev = p
+		end
+		if not clearPath then
+			routes[rig] = nil
+			return
+		end
+	end
 
 	while route.wp < #route.path and (route.path[route.wp] - pos).Magnitude < WP_REACH do
 		if route.jumps[route.wp] then hum.Jump = true end

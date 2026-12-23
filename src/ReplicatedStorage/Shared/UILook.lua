@@ -1,0 +1,17 @@
+return {
+	id = "cartoony",
+	font = Font.new("rbxasset://fonts/families/FredokaOne.json", Enum.FontWeight.Regular, Enum.FontStyle.Normal),
+	panel = Color3.fromRGB(255, 255, 255),
+	panelTransparency = 0,
+	text = Color3.fromRGB(42, 43, 49),
+	muted = Color3.fromRGB(84, 86, 98),
+	stroke = Color3.fromRGB(42, 43, 49),
+	strokeThickness = 0,
+	edge = Color3.fromRGB(42, 43, 49),
+	edgeTransparency = 0,
+	accent = Color3.fromRGB(87, 216, 255),
+	good = Color3.fromRGB(92, 239, 0),
+	warn = Color3.fromRGB(255, 2, 61),
+	track = Color3.fromRGB(118, 119, 128),
+	corner = 18,
+}

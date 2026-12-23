@@ -16,8 +16,10 @@ local PERIOD = {Chop=0.55, Mine=0.62, Build=0.62, Forage=0.55, Plant=0.9, Harves
 -- Point in the loop (0..1) where the tool lands: the strike follows the arm.
 -- Actions not listed here make no impact (no chips while planting or picking).
 local IMPACT = {Chop=0.58, Mine=0.58, Build=0.58}
--- How the tool sits in the hand, in the hand's own space.
-local GRIP = CFrame.Angles(0, math.pi, 0) * CFrame.Angles(math.rad(-25), 0, 0)
+-- How the tool sits in the hand, in the hand's own space: the shaft lies in the
+-- swing plane, pointing forward-down at the strike and up-back at the wind-up
+-- (the arm swings around the hand's X axis, so the tool follows it like a real grip).
+local GRIP = CFrame.Angles(0, math.pi, 0) * CFrame.Angles(math.rad(150), 0, 0)
 local FX_RANGE = 160 -- skip sparks and sounds for villagers this far from the camera
 local BIND_RETRY = 2
 
@@ -174,6 +176,54 @@ local function stopPose(state)
 	state.struck = nil
 end
 
+-- Walk and idle (moved here from the old server VillagerAnim, whose
+-- Motor6D.Transform writes never replicated to players). Only runs while no
+-- work clip is playing, so it never fights RebirthMotion.
+local JOINT_NAMES = {"LeftHip", "RightHip", "LeftKnee", "RightKnee", "LeftShoulder", "RightShoulder", "LeftElbow", "RightElbow", "Waist"}
+local joints = {} -- rig -> {name = Motor6D}
+local function jointsFor(rig)
+	local map = joints[rig]
+	if map then return map end
+	map = {}
+	for _, name in JOINT_NAMES do
+		local j = rig:FindFirstChild(name, true)
+		if j and j:IsA("Motor6D") then map[name] = j end
+	end
+	joints[rig] = map
+	return map
+end
+
+local function idleOrWalk(rig, root, state, dt)
+	local v = root.AssemblyLinearVelocity
+	local speed = Vector2.new(v.X, v.Z).Magnitude
+	local walking = speed > 1
+	state.phase = (state.phase or 0) + dt * (if walking then 11 * math.clamp(speed / 8, 0.5, 1.3) else 1.6)
+	local s = math.sin(state.phase)
+	local j = jointsFor(rig)
+	local function pose(name, cf)
+		local joint = j[name]
+		if joint then joint.Transform = cf end
+	end
+	if walking then
+		pose("LeftHip", CFrame.Angles(s * 0.75, 0, 0))
+		pose("RightHip", CFrame.Angles(-s * 0.75, 0, 0))
+		pose("LeftKnee", CFrame.Angles(math.max(0, -s), 0, 0))
+		pose("RightKnee", CFrame.Angles(math.max(0, s), 0, 0))
+		pose("LeftShoulder", CFrame.Angles(-s * 0.6, 0, 0))
+		pose("RightShoulder", CFrame.Angles(s * 0.6, 0, 0))
+		pose("LeftElbow", CFrame.Angles(-0.5, 0, 0))
+		pose("RightElbow", CFrame.Angles(-0.5, 0, 0))
+		pose("Waist", CFrame.Angles(0, s * 0.08, 0))
+	else
+		local breathe = s * 0.05
+		pose("LeftShoulder", CFrame.Angles(breathe, 0, 0))
+		pose("RightShoulder", CFrame.Angles(breathe, 0, 0))
+		for _, name in {"LeftElbow", "RightElbow", "LeftHip", "RightHip", "LeftKnee", "RightKnee", "Waist"} do
+			pose(name, CFrame.identity)
+		end
+	end
+end
+
 local function update(rig, now)
 	local hand = rig:FindFirstChild("RightHand")
 	local root = rig:FindFirstChild("HumanoidRootPart")
@@ -207,6 +257,11 @@ local function update(rig, now)
 		stopPose(state)
 	end
 
+	if not clip and nearCamera(root.Position) then
+		idleOrWalk(rig, root, state, math.min(now - (state.lastPose or now), 0.1))
+	end
+	state.lastPose = now
+
 	-- Tool in the hand.
 	local name = clip and tools[action] or nil
 	if state.model and (state.model.Name ~= (name or "") or state.model.Parent ~= hand) then
@@ -232,6 +287,7 @@ local function update(rig, now)
 end
 
 local function cleanup(rig)
+	joints[rig] = nil
 	local state = states[rig]
 	if state then
 		stopPose(state)
