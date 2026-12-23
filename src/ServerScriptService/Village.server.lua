@@ -257,6 +257,34 @@ local function start(p)
 	local function maxTools()
 		return math.max(1, math.ceil(#workers * Balance.Herramientas.MaxPorAldeano))
 	end
+	-- Ánimo derivado del bienestar del aldeano (sed/hambre/salud/estado).
+	local function animoDe(w, avgHealth)
+		local a = HAPPY.Inicial
+		if w.hunger >= NEEDS.SaciedadMax * 0.6 then a += 25 end
+		if w.health <= 0 then return 0 end
+		if w.health >= 80 then a += 20 end
+		if w.cold or w.sick or w.hunger <= 0 then a -= 40 end
+		if avgHealth >= 80 then a += 10 end
+		return math.clamp(a, 0, 100)
+	end
+	-- Multiplicador de tiempo de un trabajo para un aldeano concreto (>= 1).
+	local function efectoVillager(w, jobKey)
+		local mult = 1
+		if w.trait and w.trait.trabajo == jobKey then mult *= w.trait.mult end
+		if w.ability and w.ability.trabajo == jobKey then mult *= w.ability.mult end
+		mult *= 1 + Balance.Heridas.TrabajoLento * (w.wounds or 0)
+		if w.mood < HAPPY.Bajo then mult *= HAPPY.Lento end
+		return mult
+	end
+	-- Replica el carácter del aldeano para la interfaz.
+	local function pubPerfil(i)
+		local w = workers[i]
+		if not w then return end
+		set("Worker"..i.."Trait", w.trait and w.trait.nombre or "")
+		set("Worker"..i.."Ability", w.ability and w.ability.nombre or "")
+		set("Worker"..i.."Mood", math.floor(w.mood + 0.5))
+		set("Worker"..i.."Wounds", w.wounds or 0)
+	end
 
 	-- -------- Workers: slots, names, identity --------
 	local nextId = 0
@@ -267,8 +295,9 @@ local function start(p)
 			set("Worker"..i.."Name", w.name)
 			set("Worker"..i.."Health", math.floor(w.health + 0.5))
 			set("Worker"..i.."Status", w.status or "")
+			pubPerfil(i)
 		else
-			for _, suffix in ipairs({"Job", "Name", "Health", "Status"}) do set("Worker"..i..suffix, nil) end
+			for _, suffix in ipairs({"Job", "Name", "Health", "Status", "Trait", "Ability", "Mood", "Wounds"}) do set("Worker"..i..suffix, nil) end
 		end
 	end
 	local function lane(i)
@@ -408,15 +437,20 @@ local function start(p)
 		rig.Name = "Worker"..nextId -- unique, so cards and routes never mix two villagers
 		local home = homeFor(i)
 		rig:PivotTo(CFrame.new(home + V(0, 3, 0)))
-		local list = NAMES.Aldeanos
-		local name = list[(nextId - 1) % #list + 1]
-		if nextId > #list then name ..= " " .. (math.floor((nextId - 1) / #list) + 1) end
-		rig.Humanoid.DisplayName = name
-		rig.Humanoid.WalkSpeed = 8
-		rig:AddTag("Worker")
-		rig.Parent = ground
-		local w = {rig=rig, home=home, job="Idle", pack=rig.UpperTorso.Cargo, name=name,
-			hunger=NEEDS.SaciedadMax, health=100, sick=false, sickUntil=0, cold=false, status="", auto=true}
+			local list = NAMES.Aldeanos
+			local name = list[(nextId - 1) % #list + 1]
+			if nextId > #list then name ..= " " .. (math.floor((nextId - 1) / #list) + 1) end
+			rig.Humanoid.DisplayName = name
+			rig.Humanoid.WalkSpeed = 8
+			rig:AddTag("Worker")
+			rig.Parent = ground
+			-- Carácter: un rasgo y una habilidad (aceleran un trabajo concreto), un
+			-- ánimo inicial y sin heridas. El servidor los replica para la interfaz.
+			local trait = Balance.Rasgos[math.random(1, #Balance.Rasgos)]
+			local ability = Balance.Habilidades[math.random(1, #Balance.Habilidades)]
+			local w = {rig=rig, home=home, job="Idle", pack=rig.UpperTorso.Cargo, name=name,
+				hunger=NEEDS.SaciedadMax, health=100, sick=false, sickUntil=0, cold=false, status="", auto=true,
+				trait=trait, ability=ability, mood=HAPPY.Inicial, wounds=0}
 		workers[i] = w
 		cargo(w, nil)
 		rig:SetAttribute("Job", "Idle")
@@ -632,7 +666,7 @@ local function start(p)
 				act(w, "Build")
 				w.rig:SetAttribute("WorkAt", site.Position)
 				w.buildT = w.buildT or now
-				local frac = math.clamp((now - w.buildT) / ((BUILDINGS[w.site].tiempo or workTimes.Build) * speed()), 0, 1)
+				local frac = math.clamp((now - w.buildT) / ((BUILDINGS[w.site].tiempo or workTimes.Build) * speed() * efectoVillager(w, "Build")), 0, 1)
 				site:SetAttribute("BuildProgress", frac)
 				-- Never let the bar jump back from the delivery value.
 				site:SetAttribute("Delivery", math.max(site:GetAttribute("Delivery") or 0, .15 + .8 * frac))
@@ -681,7 +715,7 @@ local function start(p)
 					act(w, if ripe then "Harvest" else "Plant")
 					local aim = (plot.CFrame * CFrame.new(0, 0, 5)).Position
 					w.rig:SetAttribute("WorkAt", V(aim.X, 0, aim.Z))
-					if timed(w, now, (if ripe then workTimes.Harvest else workTimes.Plant) * speed()) then
+					if timed(w, now, (if ripe then workTimes.Harvest else workTimes.Plant) * speed() * efectoVillager(w, "Farm")) then
 						w.since = nil
 						act(w, "")
 						w.rig:SetAttribute("WorkAt", nil)
@@ -708,7 +742,7 @@ local function start(p)
 				if arrive(w, point("Food") + approach, w.rig, "GatherProgress", 0, .3) then
 					act(w, "Forage")
 					w.rig:SetAttribute("WorkAt", point("Food"))
-					if timed(w, now, workTimes.Food * speed()) then
+					if timed(w, now, workTimes.Food * speed() * efectoVillager(w, "Food")) then
 						w.since = nil
 						act(w, "")
 						if harvest("Food") then
@@ -736,7 +770,7 @@ local function start(p)
 			if arrive(w, frontOf(b, i), w.rig, "GatherProgress", 0, .3) then
 				act(w, if k == "Iron" then "Mine" else "Forage")
 				w.rig:SetAttribute("WorkAt", flat(b.Position))
-				if timed(w, now, workTimes[k] * speed()) then
+				if timed(w, now, workTimes[k] * speed() * efectoVillager(w, k)) then
 					w.since = nil
 					act(w, "")
 					cargo(w, k)
@@ -754,7 +788,7 @@ local function start(p)
 				local curing = patient ~= nil and num("Herbs") >= Balance.Enfermedad.HierbasPorCura
 				act(w, "Forage")
 				w.rig:SetAttribute("WorkAt", flat(b.Position))
-				if timed(w, now, (if curing then workTimes.Heal else workTimes.Herbs) * speed()) then
+				if timed(w, now, (if curing then workTimes.Heal else workTimes.Herbs) * speed() * efectoVillager(w, "Heal")) then
 					w.since = nil
 					w.rig:SetAttribute("GatherProgress", 0)
 					patient = sickWorker()
@@ -786,7 +820,7 @@ local function start(p)
 				end
 				act(w, "Build")
 				w.rig:SetAttribute("WorkAt", flat(b.Position))
-				if timed(w, now, workTimes.Smith * speed()) then
+				if timed(w, now, workTimes.Smith * speed() * efectoVillager(w, "Smith")) then
 					w.since = nil
 					w.rig:SetAttribute("GatherProgress", 0)
 					if num("Wood") >= tools.CostoMadera and num("Iron") >= tools.CostoHierro then
@@ -818,7 +852,7 @@ local function start(p)
 			elseif arrive(w, point(k) + approach, w.rig, "GatherProgress", 0, .3) then
 				act(w, if k == "Wood" then "Chop" else "Mine")
 				w.rig:SetAttribute("WorkAt", point(k))
-				if timed(w, now, (if k == "Wood" then workTimes.Wood else workTimes.Stone) * speed()) then
+				if timed(w, now, (if k == "Wood" then workTimes.Wood else workTimes.Stone) * speed() * efectoVillager(w, k)) then
 					w.since = nil
 					act(w, "")
 					if harvest(k) then
@@ -1338,6 +1372,7 @@ local function start(p)
 					alert(w.name .. " se recuperó de la enfermedad.", "bien")
 				end
 			end
+			if (w.wounds or 0) > 0 then hurt.Herida = Balance.Heridas.SaludPerdida * w.wounds end
 			local total, worst, worstAmount = 0, nil, 0
 			for cause, amount in pairs(hurt) do
 				total += amount
@@ -1362,6 +1397,17 @@ local function start(p)
 			if num("Worker"..i.."Health") ~= hp then set("Worker"..i.."Health", hp) end
 			if (get("Worker"..i.."Status") or "") ~= w.status then set("Worker"..i.."Status", w.status) end
 		end
+		-- El ánimo de cada aldeano deriva de su bienestar y se replica para la UI.
+		local avgHealth = healthSum / math.max(1, #workers)
+		local moodSum = 0
+		for i, w in ipairs(workers) do
+			w.mood = animoDe(w, avgHealth)
+			moodSum += w.mood
+			local m = math.floor(math.max(0, w.mood) + 0.5)
+			if w.rig:GetAttribute("Mood") ~= m then w.rig:SetAttribute("Mood", m) end
+			if num("Worker"..i.."Mood") ~= m then set("Worker"..i.."Mood", m) end
+		end
+		set("AvgMood", math.floor(moodSum / math.max(1, #workers) + 0.5))
 		-- Deaths are removed from the highest slot down so the indices stay valid.
 		for n = #dead, 1, -1 do
 			local i = dead[n]
@@ -1411,6 +1457,7 @@ local function start(p)
 		if #workers > 0 and hungerSum / count < NEEDS.AvisoHambre then target += HAPPY.PorHambre end
 		if cold > 0 then target += HAPPY.PorFrio end
 		if #workers > 0 then target += HAPPY.PorEnfermos * (sick / count) end
+		if #workers > 0 then target += HAPPY.PorAnimo * (num("AvgMood") / 100 - 0.5) end
 		target = math.clamp(target, 0, 100)
 		local delta = math.clamp(target - happiness, -HAPPY.Velocidad * dt, HAPPY.Velocidad * dt)
 		happiness = math.clamp(happiness + delta, 0, 100)

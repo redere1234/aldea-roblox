@@ -741,6 +741,8 @@ local restartEvent = events:WaitForChild("RestartVillage", 30)
 local _, root = screen("Supervivencia", 4)
 local pos = UDim2.fromOffset
 local menuEvent = playerGui:FindFirstChild("ToggleBuildMenu") or new("BindableEvent", { Name = "ToggleBuildMenu" }, playerGui)
+-- Un solo panel compacto a la vez: si otro guion abre el suyo, cerramos este.
+local panelBridge = playerGui:FindFirstChild("PanelBridge") or new("BindableEvent", { Name = "PanelBridge" }, playerGui)
 
 local function attr(k, default)
 	local v = player:GetAttribute(k)
@@ -884,9 +886,13 @@ end
 local function openMenu()
 	if not menuWrap.Visible then
 		openPanel(menuWrap)
+		panelBridge:Fire("Menu")
 		audio.play(sounds:FindFirstChild("ControlScreenOpen"))
 	end
 end
+panelBridge.Event:Connect(function(which)
+	if which ~= "Menu" and menuWrap.Visible then closeMenu() end
+end)
 local function toggleMenu()
 	if menuWrap.Visible then closeMenu() else openMenu() end
 end
