@@ -312,16 +312,18 @@ end
 
 local p = game:GetService("Players").LocalPlayer
 local e = game:GetService("ReplicatedStorage"):WaitForChild("GameEvents")
+local Balance = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Balance"))
+local NAMES = Balance.Nombres
+local function stageName(stage)
+	return NAMES.Etapas[stage or ""] or tostring(stage or "")
+end
 local _, root = screen("FieldOrders", 1)
 local toggleEvent = playerGui:FindFirstChild("ToggleCampControls") or new("BindableEvent", { Name = "ToggleCampControls" }, playerGui)
 local selected = 1
 local keys = { One = 1, Two = 2, Three = 3, Four = 4, Five = 5, Six = 6, Seven = 7, Eight = 8, Nine = 9 }
 local jobs = { Z = "Wood", X = "Stone", V = "Food", B = "Build", R = "Idle" }
 -- What each stage asks for before it can grow into the next one.
-local GOALS = {
-	Camp = { Stage = "Village", Houses = 1, Farms = 1, Wood = 2, Stone = 2, Food = 3, Population = 3 },
-	Village = { Stage = "Town", Houses = 2, Farms = 2, Wood = 12, Stone = 12, Food = 15, Population = 3 },
-}
+local GOALS = Balance.Etapas
 
 local BAR_W, BAR_H = 1152, 104
 local shadow = new("Frame", {
@@ -371,7 +373,7 @@ local goal = text(dock, "", 24, {
 local controlsBtn = stickerButton(dock, "blue", 194, 76)
 controlsBtn.Name = "Controls"
 controlsBtn.Position = UDim2.fromOffset(946, 14)
-local controlsLabel = label(controlsBtn, "Camp [C]", 24, ICONS.House, 34)
+local controlsLabel = label(controlsBtn, "Campamento [C]", 24, ICONS.House, 34)
 controlsBtn.Activated:Connect(function()
 	toggleEvent:Fire()
 end)
@@ -381,7 +383,7 @@ local function syncButton()
 	local canAdv = p:GetAttribute("CanAdvance") == true
 	local color = if isOpen then "red" elseif canAdv then "green" else "blue"
 	controlsBtn.UIGradient.Color = GRADIENT[color]
-	controlsLabel.Text = if isOpen then "Close [C]" else (p:GetAttribute("Stage") or "Camp") .. " [C]"
+	controlsLabel.Text = if isOpen then "Cerrar [C]" else stageName(p:GetAttribute("Stage") or "Camp") .. " [C]"
 end
 toggleEvent:GetAttributeChangedSignal("Open"):Connect(syncButton)
 
@@ -411,12 +413,12 @@ local mode = command("Buildings","",218,88,208,"gold",function()
 end)
 local work, sites = {}, {}
 for i, job in {"Wood","Stone","Food","Build","Idle"} do
-	work[job] = command(job,job,(i-1)*87,0,78,"grey",function()
+	work[job] = command(job,NAMES.TrabajosCortos[job] or job,(i-1)*87,0,78,"grey",function()
 		e.AssignWorker:FireServer(selected,job)
 	end)
 end
 for i, kind in {"House","Farm"} do
-	sites[kind] = command(kind,kind,(i-1)*142,0,130,"green",function()
+	sites[kind] = command(kind,NAMES.Edificios[kind] or kind,(i-1)*142,0,130,"green",function()
 		if p:GetAttribute("Building") == true and p:GetAttribute("BuildChoice") == kind then
 			e:WaitForChild("BuildToggle"):FireServer()
 		else
@@ -425,7 +427,7 @@ for i, kind in {"House","Farm"} do
 		end
 	end)
 end
-local advance = command("Advance","Advance",284,0,142,"grey",function()
+local advance = command("Advance","Avanzar",284,0,142,"grey",function()
 	if p:GetAttribute("CanAdvance") then e.AdvanceVillage:FireServer() end
 end)
 local function showQuick()
@@ -439,8 +441,8 @@ refresh = function()
 	if not (a.Stage and a.Population and a.PopulationLimit and a.Wood and a.Stone and a.Food and a.Houses and a.Farms) then return end
 	local total = math.clamp(tonumber(a.Population) or 3, 1, 9)
 	if selected > total then selected = total end
-	worker.Caption.Text = "Worker " .. selected .. "/" .. total .. "  ›"
-	mode.Caption.Text = if building then "Back to work" else "Buildings"
+	worker.Caption.Text = (a["Worker" .. selected .. "Name"] or "Aldeano") .. " " .. selected .. "/" .. total .. "  ›"
+	mode.Caption.Text = if building then "Trabajos" else "Edificios"
 	for job, button in work do
 		button.Visible = not building
 		button.UIGradient.Color = GRADIENT[if a["Worker"..selected.."Job"] == job then "green" else "grey"]
@@ -450,7 +452,7 @@ refresh = function()
 		local empty = a[kind] == "Empty"
 		local placing = a.Building == true and a.BuildChoice == kind
 		button.Active = empty
-		button.Caption.Text = if placing then "Cancel" else kind
+		button.Caption.Text = if placing then "Cancelar" else (NAMES.Edificios[kind] or kind)
 		button.UIGradient.Color = GRADIENT[if placing then "green" elseif empty then "blue" else "grey"]
 	end
 	advance.Visible = building
@@ -461,30 +463,38 @@ refresh = function()
 	chips.Food.value.Text = tostring(a.Food)
 	chips.People.value.Text = a.Population .. "/" .. a.PopulationLimit
 	local names = {}
-	local SHORT = { Wood = "W", Stone = "S", Food = "F", Build = "B", Idle = "I" }
+	local SHORT = NAMES.TrabajosLetra
 	for i = 1, total do
-		names[i] = (if i == selected then "▶" else "") .. i .. ":" .. (SHORT[a["Worker" .. i .. "Job"] or "Idle"] or "I")
+		names[i] = (if i == selected then "▶" else "") .. i .. ":" .. (SHORT[a["Worker" .. i .. "Job"] or "Idle"] or "-")
 	end
-	team.Text = "Workers  " .. table.concat(names, "  ")
+	team.Text = "Aldeanos  " .. table.concat(names, "  ")
 	local chapter = GOALS[a.Stage]
 	local done = chapter == nil
-	local met = 0
+	local met, needed = 0, 0
+	local firstMissing = nil
 	if chapter then
-		if a.Houses >= chapter.Houses then met += 1 end
-		if a.Farms >= chapter.Farms then met += 1 end
-		if a.Wood >= chapter.Wood then met += 1 end
-		if a.Stone >= chapter.Stone then met += 1 end
-		if a.Food >= chapter.Food then met += 1 end
-		if a.Population >= chapter.Population then met += 1 end
+		for _, k in ipairs(Balance.OrdenRequisitos) do
+			local target = chapter[k]
+			if target then
+				needed += 1
+				local have = tonumber(a[k]) or 0
+				if have >= target then
+					met += 1
+				elseif not firstMissing then
+					firstMissing = (target - have) .. " " .. (NAMES.Requisitos[k] or k)
+				end
+			end
+		end
 	end
-	local count = if done then 6 else met
-	setProgress(count / 6, if done or a.CanAdvance then "green" else "blue",
-		if done then "Town • 6/6" elseif a.CanAdvance then "Ready! Advance (G)" else a.Stage .. " • " .. count .. "/6")
-	goal.Text = if done then "Town founded! Cap raised to 8"
-		elseif a.Food == 0 then "No food • Send worker to Food (V)"
-		elseif a.CanAdvance then "Press G to advance to " .. chapter.Stage .. "!"
-		elseif a.House ~= "Finished" or a.Farm ~= "Finished" then "House " .. (a.House or "Empty") .. " • Farm " .. (a.Farm or "Empty")
-		else "Need " .. chapter.Wood .. " wood, " .. chapter.Stone .. " stone, " .. chapter.Food .. " food"
+	if done then met, needed = 1, 1 end
+	setProgress(met / math.max(1, needed), if done or a.CanAdvance then "green" else "blue",
+		if done then "Capital • ¡completa!" elseif a.CanAdvance then "¡Listo! Avanzar (G)" else stageName(a.Stage) .. " • " .. met .. "/" .. needed)
+	goal.Text = if a.GameOver then "La aldea ha caído • pulsa Reiniciar"
+		elseif a.Food == 0 then "Sin comida • manda a alguien a Comida (V)"
+		elseif done then "¡Capital fundada! Sobrevive y crece"
+		elseif a.CanAdvance then "¡Pulsa G para avanzar a " .. stageName(chapter.stage) .. "!"
+		elseif a.House == "Ordered" or a.House == "Delivering" or a.Farm == "Ordered" or a.Farm == "Delivering" then "Obra en marcha • asigna Obra (B)"
+		else "Falta: " .. (firstMissing or "")
 	syncButton()
 end
 p.AttributeChanged:Connect(refresh)

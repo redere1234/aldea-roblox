@@ -727,6 +727,8 @@ end
 
 local player = game:GetService("Players").LocalPlayer
 local events = game:GetService("ReplicatedStorage"):WaitForChild("GameEvents")
+local Balance = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Balance"))
+local NAMES = Balance.Nombres
 local tags = game:GetService("CollectionService")
 local sounds = game:GetService("SoundService"):WaitForChild("Sfx")
 local audio = require(sounds.SfxKit)
@@ -753,7 +755,7 @@ local function toggle()
 	if wrap and wrap.Visible then close() else open() end
 end
 local body
-body, wrap = panel(root, "Civilization", 1100, 536, {icon=ICONS.House, onClose=close})
+body, wrap = panel(root, "¡Civilización!", 1100, 536, {icon=ICONS.House, onClose=close})
 wrap.Name = "Council"
 toggleEvent:SetAttribute("Open", false)
 toggleEvent.Event:Connect(toggle)
@@ -761,6 +763,19 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, handled)
 	if handled or input.KeyCode ~= Enum.KeyCode.C then return end
 	toggle()
 end)
+
+local function stageName(stage)
+	return NAMES.Etapas[stage or ""] or tostring(stage or "")
+end
+local function buildingName(kind)
+	return NAMES.Edificios[kind or ""] or tostring(kind or "")
+end
+local function jobName(job)
+	return NAMES.Trabajos[job or ""] or tostring(job or "")
+end
+local function resourceName(k)
+	return NAMES.Recursos[k or ""] or tostring(k or "")
+end
 
 local pos = UDim2.fromOffset
 local function caption(parent, name, x,y,w,h,size)
@@ -789,17 +804,16 @@ for i, pair in ipairs({{"Stage","Flag"},{"Wood","Tree"},{"Stone","Mountain"},{"F
 	icon(tile,ICONS[pair[2]],48,{Position=pos(6,7)})
 	totals[pair[1]] = caption(tile,"Value",56,0,136,62,28)
 	totals[pair[1]].TextXAlignment = Enum.TextXAlignment.Left
+	totals[pair[1]].TextTruncate = Enum.TextTruncate.AtEnd
 end
 
-local jobs = {"Wood","Stone","Food","Build","Idle"}
--- What each stage asks for before it can grow into the next one.
-local GOALS = {
-	Camp = { Stage="Village", Houses=1, Farms=1, Wood=2, Stone=2, Food=3, Population=3 },
-	Village = { Stage="Town", Houses=2, Farms=2, Wood=12, Stone=12, Food=15, Population=3 },
-}
+-- Every job, in two rows of five buttons per villager.
+local jobs = Balance.OrdenTrabajos
+-- What each stage asks for before it can grow into the next one (Balance.Etapas).
+local GOALS = Balance.Etapas
 local rows = {}
--- The villagers live in a scrolling list so any number of them (up to the
--- village cap) can be given a job by hand without the panel growing.
+-- The villagers live in a scrolling list so any number of them can be given a
+-- job by hand without the panel growing.
 local rowArea = new("ScrollingFrame", {
 	Name = "Workers", Position = pos(0, 46), Size = pos(684, 246),
 	BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -807,9 +821,11 @@ local rowArea = new("ScrollingFrame", {
 	ScrollBarThickness = 8, ScrollBarImageColor3 = Color3.fromRGB(42, 43, 49),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, body)
-local ROW_H = 82
+local BUTTON_ROW = 82
+local ROW_H = 2 * BUTTON_ROW + 10
 -- Each job button shows what the job is at a glance: its tool or crop above the word.
-local JOB_ICONS = {Wood = "Axe", Stone = "Pickaxe", Food = "Apple", Build = "Hammer", Idle = "Bed"}
+local JOB_ICONS = {Wood = "Axe", Stone = "Pickaxe", Food = "Apple", Build = "Hammer", Idle = "Bed",
+	Guard = "Shield", Heal = "Bandage", Smith = "Wrench", Water = "Water", Iron = "Pickaxe"}
 local function buildRows(count)
 	for _, row in ipairs(rows) do
 		row.chip:Destroy()
@@ -818,19 +834,22 @@ local function buildRows(count)
 	table.clear(rows)
 	for i = 1, count do
 		local y = (i - 1) * ROW_H
-		-- Name card: who it is, and (smaller, grey) what they are doing now.
-		local chip = new("Frame", {Name = "Worker" .. i, Position = pos(0, y), Size = pos(126, 76)}, rowArea)
+		-- Name card: who it is, what they are doing now and how they are.
+		local chip = new("Frame", {Name = "Worker" .. i, Position = pos(0, y), Size = pos(126, 2 * BUTTON_ROW - 6)}, rowArea)
 		cell(chip, 3)
-		text(chip, "Worker " .. i, 24, {Name = "Name", TextWrapped = false, Position = pos(0, 6), Size = pos(126, 30)})
-		local current = text(chip, "", 24, {Name = "Current", TextWrapped = false, TextColor3 = SUBTLE, Position = pos(0, 38), Size = pos(126, 30)})
-		local row = {chip = chip, current = current}
+		local nameLabel = text(chip, "Aldeano " .. i, 24, {Name = "Name", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(4, 8), Size = pos(118, 30)})
+		local current = text(chip, "", 24, {Name = "Current", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SUBTLE, Position = pos(4, 44), Size = pos(118, 30)})
+		local health = text(chip, "", 24, {Name = "Health", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Position = pos(4, 80), Size = pos(118, 30)})
+		local status = text(chip, "", 24, {Name = "Status", TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = SWATCH.red[1], Position = pos(4, 114), Size = pos(118, 30)})
+		local row = {chip = chip, current = current, name = nameLabel, health = health, status = status}
 		rows[i] = row
 		for j, job in ipairs(jobs) do
 			local b = stickerButton(rowArea, "grey", 98, 76)
 			b.Name = job .. i
-			b.Position = pos(132 + (j - 1) * 111, y)
+			local col, line = (j - 1) % 5, math.floor((j - 1) / 5)
+			b.Position = pos(132 + col * 111, y + line * BUTTON_ROW)
 			icon(b, ICONS[JOB_ICONS[job]], 34, {Name = "Icon", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 5)})
-			local title = text(b, job, 24, {Name = "Label", outlined = true, TextWrapped = false,
+			local title = text(b, NAMES.TrabajosCortos[job] or job, 24, {Name = "Label", outlined = true, TextWrapped = false,
 				AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.new(1, 0, 0, 30)})
 			b.Activated:Connect(function()
 				if b.Active then
@@ -847,7 +866,7 @@ local sites, manual = {}, {}
 local placement = new("Frame",{Name="Placement",Visible=false,AnchorPoint=Vector2.new(.5,0),
 	Position=UDim2.new(.5,0,0,128),Size=pos(780,86)},root)
 cell(placement,3)
-local cue = text(placement,"",24,{Name="Hint",TextWrapped=false,Size=pos(450,86),Position=pos(8,0)})
+local cue = text(placement,"",24,{Name="Hint",TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,Size=pos(450,86),Position=pos(8,0)})
 local function placementButton(name, x, colorName, title, fn)
 	local b = stickerButton(placement, colorName, 140, 76)
 	b.Name = name
@@ -858,24 +877,25 @@ local function placementButton(name, x, colorName, title, fn)
 		if b.Active then fn() end
 	end)
 end
-placementButton("Rotate",470,"blue","Rotate",function()
+placementButton("Rotate",470,"blue","Girar",function()
 	local rotate = playerGui:FindFirstChild("BuildRotate")
 	if rotate then
 		rotate:Fire()
 	end
 end)
-placementButton("Cancel",624,"red","Cancel",function()
+placementButton("Cancel",624,"red","Cancelar",function()
 	audio.play(sounds.PlacementCancelled)
 	events:WaitForChild("BuildToggle"):FireServer()
 end)
 local REASONS = {
-	blocked = "Space is blocked",
-	busy = "Already building this",
-	far = "Too far away",
-	limit = "Limit reached",
-	price = "Not enough resources",
-	outside = "Outside the buildable land",
-	unknown = "Cannot place here",
+	blocked = "El espacio está ocupado",
+	busy = "Ya se está construyendo o está bloqueado",
+	far = "Demasiado lejos",
+	limit = "Límite alcanzado",
+	price = "Faltan recursos",
+	outside = "Fuera del terreno",
+	unknown = "No se puede colocar aquí",
+	mode = "Activa el modo construcción",
 }
 local touchMode = game:GetService("UserInputService").TouchEnabled
 local function showPlacement()
@@ -883,11 +903,11 @@ local function showPlacement()
 	local kind = player:GetAttribute("BuildChoice") or ""
 	local status
 	if player:GetAttribute("BuildAllowed") then
-		status = if touchMode then "Tap twice to place" else "Click to place  •  U rotate"
+		status = if touchMode then "Toca dos veces para colocar" else "Clic para colocar  •  U girar"
 	else
-		status = REASONS[player:GetAttribute("BuildReason") or ""] or "Find open ground"
+		status = REASONS[player:GetAttribute("BuildReason") or ""] or "Busca terreno libre"
 	end
-	cue.Text = kind.."   •   "..status
+	cue.Text = buildingName(kind).."   •   "..status
 end
 for _,key in {"Building","BuildChoice","BuildAllowed","BuildReason"} do
 	player:GetAttributeChangedSignal(key):Connect(showPlacement)
@@ -897,14 +917,16 @@ game:GetService("UserInputService").InputBegan:Connect(function(input,processed)
 		audio.play(sounds.PlacementCancelled)
 	end
 end)
-for i,k in ipairs({"House","Farm"}) do
+for _,k in ipairs(Balance.OrdenEdificios) do
 	player:GetAttributeChangedSignal(k.."Spot"):Connect(function()
 		local spot = player:GetAttribute(k.."Spot")
 		if spot then
 			audio.play(sounds.BuildingPlaced,spot)
 		end
 	end)
-	sites[k] = action(k,705,46+(i-1)*91,219,function()
+end
+for i,k in ipairs({"House","Farm"}) do
+	sites[k] = action(k,705,46+(i-1)*86,219,function()
 		close()
 		local choosing = player:GetAttribute("Building")==true and player:GetAttribute("BuildChoice")==k
 		if choosing then
@@ -914,17 +936,28 @@ for i,k in ipairs({"House","Farm"}) do
 			events:WaitForChild("BuildToggle"):FireServer(true)
 		end
 	end)
-	manual[k] = action("Place"..k,936,46+(i-1)*91,102,function()
+	manual[k] = action("Place"..k,936,46+(i-1)*86,102,function()
 		close()
 		events:WaitForChild("BuildChoose"):FireServer(k)
 		events:WaitForChild("BuildToggle"):FireServer(true)
 	end)
 end
-local help = caption(body,"Construction",700,225,344,82,24)
+-- The other buildings (Pozo, Almacén, Empalizada...) are in their own menu.
+local moreBuildings = action("MoreBuildings",705,218,333,function()
+	close()
+	local menu = playerGui:FindFirstChild("ToggleBuildMenu")
+	if menu then menu:Fire() end
+end)
+moreBuildings("Más edificios [M]","gold",true)
 local track, progress = bar(body,670,36,24)
 track.Name = "Progress"
-track.Position = pos(4,326)
-local needs = caption(body,"Needs",0,370,687,58,24)
+track.Position = pos(4,302)
+local needs = caption(body,"Needs",0,344,687,36,24)
+needs.TextTruncate = Enum.TextTruncate.AtEnd
+needs.TextWrapped = false
+local help = caption(body,"Construction",0,384,687,40,24)
+help.TextTruncate = Enum.TextTruncate.AtEnd
+help.TextWrapped = false
 local advance = action("Advance",705,340,333,function()
 	events.AdvanceVillage:FireServer()
 	close()
@@ -934,55 +967,77 @@ local function refresh()
 	local a = player:GetAttributes()
 	if not (a.Stage and a.PopulationLimit and a.Population and a.Wood and a.Stone and a.Food) then return end
 	a.Houses, a.Farms = a.Houses or 0, a.Farms or 0 -- missing on the first frames: never compare nil
-	totals.Stage.Text = a.Stage
+	local cap = tonumber(a.Capacity) or 0
+	totals.Stage.Text = stageName(a.Stage)
 	totals.People.Text = a.Population.." / "..a.PopulationLimit
-	for _,k in ipairs({"Wood","Stone","Food"}) do totals[k].Text = tostring(a[k]) end
-	-- One row per villager (houses add beds past 6, so no hard cap at 6).
-	local count = math.clamp(tonumber(a.Population) or 3, 3, 12)
+	for _,k in ipairs({"Wood","Stone","Food"}) do
+		totals[k].Text = tostring(a[k]) .. (if cap > 0 then "/" .. cap else "")
+	end
+	-- One row per villager.
+	local count = math.clamp(tonumber(a.Population) or 0, 0, Balance.Poblacion.MaxFilasPanel)
 	if #rows ~= count then buildRows(count) end
 	for i,row in ipairs(rows) do
 		local current = a["Worker"..i.."Job"] or "Idle"
-		row.current.Text = current
+		row.name.Text = a["Worker"..i.."Name"] or ("Aldeano " .. i)
+		row.current.Text = jobName(current)
+		local hp = tonumber(a["Worker"..i.."Health"]) or 100
+		row.health.Text = "Salud " .. hp
+		row.health.TextColor3 = if hp < 35 then SWATCH.red[1] elseif hp < 70 then SUBTLE else NAVY
+		row.status.Text = a["Worker"..i.."Status"] or ""
 		for _,job in ipairs(jobs) do
 			local btn = row[job]
-			btn.button.Active = job ~= current
+			local needed = Balance.TrabajoEdificio[job]
+			local available = needed == nil or (tonumber(a[needed.."s"]) or 0) > 0
+			btn.button.Active = job ~= current and available
 			btn.button.UIGradient.Color = GRADIENT[if job == current then "green" else "grey"]
+			btn.button.BackgroundTransparency = if available or job == current then 0 else 0.55
 		end
 	end
 	local chapter = GOALS[a.Stage]
 	local missing, queued = {},0
-	for k in pairs(sites) do
+	for _,k in ipairs(Balance.OrdenEdificios) do
 		if a[k]=="Ordered" then queued+=1 end
 	end
-	local affordable = a.Wood>=3*(queued+1) and a.Stone>=2*(queued+1)
-	local needsHouse = chapter~=nil and a.Houses<chapter.Houses
-	local needsFarm = chapter~=nil and a.Farms<chapter.Farms
 	for k,update in pairs(sites) do
-		local wanted = if k=="House" then needsHouse else needsFarm
-		local empty = a[k]=="Empty" and wanted
-		local enabled = empty and affordable
-		manual[k]("Place",if empty then "green" else "grey",empty)
-		update(if empty then k.."\n3 wood + 2 stone" else k.."\n"..(a[k] or ""),
-			if enabled then "blue" elseif a[k]=="Finished" then "green" else "grey",enabled)
+		local cost = Balance.Edificios[k].costo
+		local affordable = true
+		for res, n in pairs(cost) do
+			if (tonumber(a[res]) or 0) < n then affordable = false end
+		end
+		local empty = a[k]=="Empty"
+		local enabled = empty
+		manual[k]("Colocar",if empty then "green" else "grey",empty)
+		local state = if a[k]=="Ordered" then "Esperando constructor" elseif a[k]=="Delivering" then "En obra" else ""
+		update(if empty then buildingName(k).."\n"..Balance.textoCosto(cost) else buildingName(k).."\n"..state,
+			if enabled and affordable then "blue" elseif enabled then "grey" else "gold",enabled)
 	end
-	help.Text = if a.Food==0 then "Out of food!\nAssign Food or build a Farm."
-		elseif queued>0 then "Assign Build to deliver\nthe reserved supplies."
-		elseif not chapter then "Your town is complete!\nKeep gathering for fun."
-		elseif a.Wood<3 or a.Stone<2 then "Gather 3 wood and 2 stone,\nthen order a building."
-		else "Place to choose a spot,\nthen assign Build."
+	local cost = Balance.Edificios.House.costo
+	help.Text = if a.Food==0 then "¡Sin comida! Asigna Comida o construye una Granja."
+		elseif queued>0 then "Asigna Obra para llevar los materiales a la construcción."
+		elseif not chapter then "¡Tu aldea es una Capital! Sigue creciendo y sobrevive."
+		elseif (a.Wood or 0)<cost.Wood or (a.Stone or 0)<cost.Stone then "Junta " .. Balance.textoCosto(cost) .. " y encarga un edificio."
+		else "Coloca un edificio y asigna Obra."
+	local total, met = 0, 0
 	if chapter then
-		if needsHouse then table.insert(missing,"House") end
-		if needsFarm then table.insert(missing,"Farm") end
-		for _,k in ipairs({"Wood","Stone","Food","Population"}) do
-			if a[k]<chapter[k] then table.insert(missing,(chapter[k]-a[k]).." "..string.lower(k)) end
+		for _,k in ipairs(Balance.OrdenRequisitos) do
+			local target = chapter[k]
+			if target then
+				total += 1
+				local have = tonumber(a[k]) or 0
+				if have >= target then
+					met += 1
+				else
+					table.insert(missing,(target-have).." "..(NAMES.Requisitos[k] or k))
+				end
+			end
 		end
 	end
 	local done = chapter==nil
-	local met = if done then 6 else 6-#missing
-	progress(met/6,if met==6 then "green" else "blue",a.Stage.."  •  "..met.." / 6")
-	needs.Text = if done then "Town founded! Housing capacity increased."
-		elseif met==6 then "All requirements met!" else "Still needed: "..table.concat(missing,", ")
-	advance(if done then "Town founded" else "Advance to "..chapter.Stage,if a.CanAdvance then "green" else "grey",a.CanAdvance==true and not done)
+	if done then total, met = 1, 1 end
+	progress(met/math.max(1,total),if met==total then "green" else "blue",stageName(a.Stage).."  •  "..met.." / "..total)
+	needs.Text = if done then "¡Has fundado una Capital! Récord: " .. (a.RecordPopulation or 0) .. " habitantes."
+		elseif met==total then "¡Todo listo para avanzar!" else "Falta: "..table.concat(missing,", ")
+	advance(if done then "Capital fundada" else "Avanzar a "..stageName(chapter.stage),if a.CanAdvance then "green" else "grey",a.CanAdvance==true and not done)
 end
 player.AttributeChanged:Connect(refresh)
 refresh()
@@ -1013,9 +1068,11 @@ events.ResourceGathered.OnClientEvent:Connect(function(owner)
 	audio.play(sounds.ResourceDelivered)
 	feedback:SetAttribute("LastMoment","ResourceDelivered")
 end)
+local BUILDING_ICONS = {Farm = ICONS.Apple, House = ICONS.House, Well = ICONS.Water, Warehouse = ICONS.Chest,
+	Wall = ICONS.Shield, Watchtower = ICONS.Eye, Healer = ICONS.Bandage, Forge = ICONS.Hammer, Mine = ICONS.Pickaxe, Tavern = ICONS.Star}
 events.BuildingComplete.OnClientEvent:Connect(function(owner,point,kind)
 	if owner~=player then return end
-	notice(kind,kind.." complete!",if kind=="Farm" then ICONS.Apple else ICONS.House)
+	notice(tostring(kind),"¡Construcción terminada: "..buildingName(kind).."!",BUILDING_ICONS[kind] or ICONS.House)
 	audio.play(sounds.BuildingComplete,point)
 	feedback:SetAttribute("LastMoment","ConstructionComplete")
 end)
@@ -1025,9 +1082,13 @@ events.VillageAdvance.OnClientEvent:Connect(function(owner,_,stage)
 	if owner~=player or celebrated[stage] then return end
 	celebrated[stage] = true
 	pulse("Stage")
-	notice(stage,if stage=="Town" then "You founded a Town!" else "You founded a Village!",ICONS.Flag)
+	notice(stage,"¡Ahora eres "..(if stage=="Village" then "una " elseif stage=="City" or stage=="Capital" then "una " else "un ")..stageName(stage).."!",ICONS.Flag)
 	audio.play(sounds.VillageReached)
 	feedback:SetAttribute("LastMoment","VillageReached")
+end)
+-- A restart begins the chapters again.
+player:GetAttributeChangedSignal("GameOver"):Connect(function()
+	if player:GetAttribute("GameOver") == false then table.clear(celebrated) end
 end)
 
 local folder = new("Folder",{Name="WorkCards"},playerGui)
@@ -1047,7 +1108,7 @@ local function meter(part,name,height,width,thickness,color)
 	render(0)
 	return gui,render
 end
-local gather={Wood=true,Food=true,Stone=true}
+local gather={Wood=true,Food=true,Stone=true,Water=true,Iron=true,Heal=true,Smith=true}
 local function markWorker(worker)
 	if not worker:IsDescendantOf(workspace) then return end
 	local head = worker:WaitForChild("Head",5)
@@ -1057,6 +1118,7 @@ local function markWorker(worker)
 		Size=UDim2.fromScale(3.4,1.15)},folder)
 	local chip = new("Frame",{Name="Chip",Size=UDim2.fromScale(1,1)},card)
 	sticker(chip,"green")
+	local shade = chip:FindFirstChildOfClass("UIGradient")
 	local label = text(chip,"",24,{Name="Job",TextScaled=true,TextWrapped=false,
 		Size=UDim2.fromScale(.9,.84),Position=UDim2.fromScale(.05,.08)})
 	local gauge,render=meter(head,worker.Name,3.65,3.4,.52,"gold")
@@ -1064,6 +1126,7 @@ local function markWorker(worker)
 	local function update()
 		local job = worker:GetAttribute("Job") or "Idle"
 		local amount=worker:GetAttribute("GatherProgress") or 0
+		local status = worker:GetAttribute("Status") or ""
 		local a = player:GetAttributes()
 		local depleted = gather[job]==true and (a[job.."Empty"]==true or (job=="Food" and (a.Food or 0)==0))
 		gauge.Enabled=gather[job]==true and not depleted and amount>0
@@ -1072,11 +1135,13 @@ local function markWorker(worker)
 			audio.play(sounds.VillagerProgressFill)
 		end
 		previous=amount
-		label.Text = job
-		card.Enabled = job~="Idle"
+		label.Text = if status ~= "" then status else jobName(job)
+		if shade then shade.Color = GRADIENT[if status ~= "" then "red" else "green"] end
+		card.Enabled = job~="Idle" or status ~= ""
 	end
 	worker:GetAttributeChangedSignal("Job"):Connect(update)
 	worker:GetAttributeChangedSignal("GatherProgress"):Connect(update)
+	worker:GetAttributeChangedSignal("Status"):Connect(update)
 	update()
 end
 tags:GetInstanceAddedSignal("Worker"):Connect(markWorker)
@@ -1099,7 +1164,7 @@ local function depletionNotice(part)
 	},notices)
 	local chip = new("Frame",{Name="Chip",Size=UDim2.fromScale(1,1)},board)
 	sticker(chip,"red")
-	local label = text(chip,kind.." depleted",26,{Name="Value",TextScaled=true,
+	local label = text(chip,resourceName(kind).." agotada: vuelve a crecer",26,{Name="Value",TextScaled=true,
 		TextWrapped=false,Size=UDim2.fromScale(.92,.82),Position=UDim2.fromScale(.04,.09)})
 	local outline = chip:FindFirstChildOfClass("UIStroke")
 	local empty, opacity = false, 0
@@ -1125,7 +1190,7 @@ local function attach(part)
 	local node = part:HasTag("ResourceSpot")
 	local card = new("BillboardGui",{Name=part.Name,Adornee=part,Enabled=false,AlwaysOnTop=false,
 		StudsOffset=Vector3.new(0,part.Size.Y/2+1.6,0),
-		MaxDistance=260,Size=UDim2.fromScale(if node then 6 else 10,1.65)},folder)
+		MaxDistance=260,Size=UDim2.fromScale(if node then 6 else 12,1.65)},folder)
 	local chip = new("Frame",{Name="Chip",Size=UDim2.fromScale(1,1)},card)
 	sticker(chip,if node then "blue" else "gold")
 	local value = text(chip,"",24,{Name="Value",TextScaled=true,TextWrapped=false,
@@ -1136,14 +1201,14 @@ local function attach(part)
 	end
 	if not node then
 		local gauge,render=meter(part,part.Name,part.Size.Y/2+3.2,10,.82,"green")
-		local function refresh()
+		local function refreshGauge()
 			render(if player:GetAttribute(part.Name)=="Ordered" then 0 else part:GetAttribute("Delivery") or 0)
 		end
 		gauge.Enabled=true
-		part:GetAttributeChangedSignal("Delivery"):Connect(refresh)
-		refresh()
+		part:GetAttributeChangedSignal("Delivery"):Connect(refreshGauge)
+		refreshGauge()
 		cards[part].gauge=gauge
-		cards[part].refresh=refresh
+		cards[part].refresh=refreshGauge
 	end
 end
 for _,tag in ipairs({"ResourceSpot","ConstructionSite"}) do
@@ -1158,9 +1223,9 @@ for _,tag in ipairs({"ResourceSpot","ConstructionSite"}) do
 	end)
 	for _,part in tags:GetTagged(tag) do attach(part) end
 end
-for _,kind in {"House","Farm"} do
+for _,kind in ipairs(Balance.OrdenEdificios) do
 	tags:GetInstanceAddedSignal(kind):Connect(function(part)
-		if not part:IsDescendantOf(workspace) then return end
+		if not part:IsDescendantOf(workspace) or not part:IsA("BasePart") then return end
 		local gauge,render=meter(part,kind,part.Size.Y/2+2,10,.82,"green")
 		render(1)
 		gauge.Enabled=true
@@ -1187,11 +1252,12 @@ while gui.Parent do
 				if a["Worker"..i.."Job"]==k then table.insert(workers,"#"..i) end
 			end
 			active = #workers>0 and (part:GetAttribute("Remaining") or 0)>0
-			data.value.Text = k.."  "..table.concat(workers," ")
+			data.value.Text = resourceName(k).."  "..table.concat(workers," ")
 		else
 			active = a[k]=="Ordered" or a[k]=="Delivering"
 			data.refresh()
-			data.value.Text = k..(if a[k]=="Delivering" then " • On the way" else " • 3 wood + 2 stone")
+			local cost = Balance.Edificios[k] and Balance.Edificios[k].costo
+			data.value.Text = buildingName(k)..(if a[k]=="Delivering" then " • En camino" elseif cost then " • "..Balance.textoCosto(cost) else "")
 		end
 		local near = look~=nil and ((part.Position-look)*Vector3.new(1,0,1)).Magnitude<=radius
 		if hrp and (hrp.Position-part.Position).Magnitude<=40 then near = true end

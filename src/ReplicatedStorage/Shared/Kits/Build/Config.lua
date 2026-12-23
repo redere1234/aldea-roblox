@@ -1,7 +1,9 @@
 -- Build kit settings. This is the only file of the kit a game changes.
 -- The kit's scripts read it at start and stop with an error that names the line at fault.
 
-return {
+local Balance = require(script.Parent.Parent.Parent:WaitForChild("Balance"))
+
+local Config = {
 	-- How things snap.
 	--   "grid": things stand on the floor (or on top of others, with stack) in cells of Cell studs.
 	--   "blocks": a sandbox. Every thing is one block of Cell x Cell x Cell studs, placed face to face
@@ -58,8 +60,20 @@ return {
 	--   pays: Stat each second to its builder while it stands (a machine in a tycoon).
 	--   tags, attributes: what every placed copy carries, so another kit adopts it.
 	--     { tags = { "Turret" }, attributes = { Kind = "Archer" } } is a Towers turret.
+	-- House y Farm usan sus modelos; el resto de edificios de la aldea se leen de
+	-- ReplicatedStorage/Shared/Balance (tamaño, color y límite) más abajo.
 	Things = {
-		Farm = { template = "Farm", size = Vector3.new(20, 7.7, 20), limit = 2 },
-		House = { template = "House", size = Vector3.new(20, 22.4, 20), limit = 2 },
+		Farm = { template = "Farm", size = Vector3.new(20, 7.7, 20), limit = Balance.Edificios.Farm.limite },
+		House = { template = "House", size = Vector3.new(20, 22.4, 20), limit = Balance.Edificios.House.limite },
 	},
 }
+
+-- Edificios nuevos (Pozo, Almacén, Empalizada...): no tienen modelo en Assets, así
+-- que el kit coloca un bloque del tamaño de Balance y la aldea lo viste con piezas.
+for id, info in Balance.Edificios do
+	if not Config.Things[id] then
+		Config.Things[id] = { size = info.size, color = info.color, limit = info.limite }
+	end
+end
+
+return Config
